@@ -52,6 +52,8 @@ The bar on top of every screen finds a business or broker in the browser, withou
 | Triage | Suggests one next step and drafts the broker email | Allows only the steps the appetite guide leaves open. A clear decline is always suggested as a decline |
 | Intelligence | Answers questions about the submissions on the desk | Code gives it the figures the pages show, and does not show an answer with a figure or source it never saw |
 
+On a referral or a decline, **What would make this a quote?** lists the evidence or change that would alter the answer, each with its rule and source. Code finds the rules in the way, puts each change in place and applies the guide again (`src/lib/barriers.ts`). An agent can word the list as a note to the broker. Code drops any sentence that adds a figure or promises a quote, and nothing is sent.
+
 The appetite guide is applied by code, never by a model. The agents suggest. Only an underwriter can quote, decline or refer.
 
 **When Gemini is busy** an agent tries twice, then moves to a second and a third free model. If they are all busy it goes round once more after a pause. Then the read stops, what is finished is kept, and **Try again** repeats only the step that failed.

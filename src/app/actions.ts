@@ -7,6 +7,10 @@ import * as subs from "@/lib/submissions";
 import { asActor } from "@/lib/record";
 import { asVisitor, welcome } from "@/lib/visitor";
 import { MAY_PREPARE } from "@/lib/domain";
+import { wayToQuote } from "@/lib/barriers";
+import { sampleMode } from "@/lib/gemini";
+import { takeShare } from "@/lib/limits";
+import { noteTo, own, wordBarriers } from "@/lib/agents/wording";
 import { goOn } from "@/lib/agents/orchestrator";
 
 export type Result = { error?: string; id?: string };
@@ -56,6 +60,16 @@ export async function decideAction(id: string, d: Decision, reason: string, vers
 export async function sampleReplyAction(id: string) { return act((u) => subs.addSampleReply(id, u)); }
 export async function useSampleReplyAction(id: string) { return act((u) => subs.useSampleReply(id, u)); }
 export async function replyAction(id: string, f: FormData) { return act(async (u) => subs.addReply(id, u, text(f, "body"), await uploads(f))); }
+/** Words what would change the answer, as a note to the broker. Nothing is stored or sent. When Gemini cannot be used, code's own sentences are given, and the page says so. */
+export async function wordChangesAction(id: string): Promise<Result & { note?: string; by?: "agent" | "code" }> {
+  const u = await requireUser(), s = await subs.getSubmission(id), run = await subs.getRun(id);
+  if (!MAY_PREPARE.includes(u.role)) return { error: "Your role can view submissions but not change them." };
+  const asks = run?.status === "done" && s ? wayToQuote(run.result, s.broker)?.barriers.filter((b) => !b.ours) : undefined;
+  if (!s || !asks?.length) return { error: "There is nothing to ask the broker for." };
+  let texts = asks.map(own), by: "agent" | "code" = "code";
+  if (!sampleMode()) try { await takeShare("question"); const x = await wordBarriers(asks); texts = x.texts; if (x.model) by = "agent"; } catch (e) { console.error(e); }
+  return { note: noteTo(s.contact.split(" ")[0], s.insured, texts), by };
+}
 export async function trySampleAction(): Promise<Result & { there?: boolean }> {
   let there = false;
   const r = await act(async (u) => { const x = await subs.addTrySample(u); there = x.there; return x.id; });

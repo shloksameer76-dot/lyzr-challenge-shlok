@@ -1,0 +1,51 @@
+/**
+ * What stands between a referral or a decline and a quote, and what evidence or change would remove it.
+ * Code works this out from the rules that did not pass. It then puts each change in place and applies the guide again, so the page never claims more than the guide allows.
+ */
+import { FACTS, type Check, type Fact, type FactKey, type RunResult } from "./domain";
+import { GUIDELINES, LIMITS, allowedActions, applyGuidelines, bestFact, conflictsIn, locationsOf, lossSummary, missingFacts, totalInsuredValue, unmatchedFacts } from "./guidelines";
+import { placeName } from "./schedule";
+
+export type Barrier = { key: string; rule: string; title: string; /** What the file says now. */ now: string; /** What would change it. */ change: string; sources: string[]; /** Something for us, not for the broker. */ ours?: true };
+export type Way = { barriers: Barrier[]; /** True when the guide would leave a quote open with every change in place. */ opens: boolean };
+const usd = (n: number) => "$" + Math.round(n).toLocaleString("en-US"), n0 = (n: number) => n.toLocaleString("en-US");
+const TITLE = (id: string) => GUIDELINES.find((g) => g.id === id)!.title;
+
+export function wayToQuote(r: RunResult, broker: string, today = new Date()): Way | null {
+  if (r.recommendation?.action !== "refer" && r.recommendation?.action !== "decline") return null;
+  const facts = r.facts, locs = locationsOf(facts), out: Barrier[] = [], assumed: Fact[] = [], dropped = new Set<string>();
+  let losses = r.losses, premiums = r.premiums;
+  const place = (l: number) => placeName(facts, l), at = (l: number) => (locs.length > 1 && l ? ` at ${place(l)}` : ""), num = (k: FactKey, l = 0) => Number(bestFact(facts, k, l)?.norm);
+  /** Puts a value in place of the one on the file, as a person's entry would. */
+  const suppose = (key: FactKey, location: number, norm: string) => assumed.push({ id: `X${assumed.length}`, key, location, value: norm, norm, doc: "", line: 0, quote: "", verified: true, enteredBy: { name: "", at: "", reason: "" } });
+  const words = (t: string) => t.replace(/ at location (\d+)/g, (_, l) => ` at ${place(Number(l))}`);
+  const add = (c: Check, change: string, l = 0, ours = false) => out.push({ key: `${c.id}@${l}`, rule: c.id, title: c.title + at(l), now: words(c.detail).replace(l ? at(l) : "\u0000", ""), change, sources: c.sources, ...(ours ? { ours: true } : {}) });
+
+  for (const c of r.checks.filter((x) => x.result === "refer" || x.result === "decline")) {
+    const l = Number(/location (\d+)/.exec(c.detail)?.[1] ?? (["G-03", "G-04", "G-05"].includes(c.id) ? locs[0] : 0));
+    if (c.id === "G-02") { const over = totalInsuredValue(facts).total - LIMITS.underwriterTiv; add(c, `The Chief Underwriting Officer’s own decision. An underwriter could only quote it if the insured value were ${usd(over)} lower.`, 0, true); for (const k of ["building_value", "contents_value", "bi_value"] as FactKey[]) for (const x of locs) if (num(k, x)) suppose(k, x, String(Math.floor(num(k, x) * LIMITS.underwriterTiv / totalInsuredValue(facts).total))); }
+    else if (c.id === "G-03") { add(c, `A completion certificate that shows full sprinkler protection for all ${n0(num("area_sqft", l))} sq ft.`, l); suppose("sprinklers", l, "full"); }
+    else if (c.id === "G-04") { const y = today.getUTCFullYear() - LIMITS.roofAge; add(c, `An invoice that shows the roof was replaced in ${y} or later. Otherwise a roof survey, which the guide asks for before a decision.`, l); suppose("roof_year", l, String(y)); }
+    else if (c.id === "G-05") { add(c, "An official flood map change that puts the site outside zones A and V, confirmed by the hazard service. The broker’s own zone is not enough.", l); dropped.add(c.id); }
+    else if (c.id === "G-06") { const s = lossSummary(losses, premiums), most = Math.floor(s.premium * LIMITS.lossRatio); add(c, `A newer loss run, if any claim has since closed for less. The guide allows claims of up to ${usd(most)} against this premium, which is ${usd(s.incurred - most)} less than now.`); losses = losses.slice(0, 1).map((x) => ({ ...x, incurred: most })); }
+    else if (c.id === "G-08") { add(c, `Proof that the charge is ${n0(LIMITS.ammoniaLb)} lb or less. Otherwise an engineering review, which the guide asks for before a decision.`); suppose("ammonia_lb", 0, String(LIMITS.ammoniaLb)); }
+    else if (c.id === "G-09") { add(c, "The panel maker’s specification, or a survey, that shows the panel cores do not burn."); suppose("insulated_panels", 0, "no"); }
+    else if (c.id === "G-10") { add(c, `The insurer’s letter about the cancellation, if it shows that it was more than ${LIMITS.lossYears} years ago or did not happen.`); suppose("prior_cancellation", 0, "no"); }
+    else if (c.id === "G-11") { add(c, "An inspection certificate for the dust collection, and for an enclosed spray booth if anything is sprayed."); suppose("dust_collection", 0, "yes"); suppose("spray_booth", 0, "yes"); }
+  }
+  // The same fact can hold up two rules. It is named once.
+  const named = (key: FactKey, l: number) => assumed.some((f) => f.key === key && f.location === l);
+  for (const c of conflictsIn(facts)) if (!named(c.key, c.location)) { out.push({ key: `G-12@${c.key}${c.location}`, rule: "G-12", title: TITLE("G-12"), now: `The documents disagree about ${FACTS[c.key].label.toLowerCase()}${at(c.location)}.`, change: "One answer, with a document behind it.", sources: c.facts.map((f) => f.id) }); suppose(c.key, c.location, c.facts[0].norm); }
+  for (const m of missingFacts(facts)) if (!named(m.key, m.location)) { out.push({ key: `G-01@${m.key}${m.location}`, rule: "G-01", title: TITLE("G-01"), now: `Nobody has sent ${FACTS[m.key].label.toLowerCase()}${at(m.location)}.`, change: `A document that states ${FACTS[m.key].label.toLowerCase()}${at(m.location)}.`, sources: [] }); dropped.add("G-01"); }
+  for (const u of unmatchedFacts(facts)) if (!named(u.key, u.location)) { out.push({ key: `G-01@${u.key}${u.location}`, rule: "G-01", title: TITLE("G-01"), now: `${FACTS[u.key].label}${at(u.location)} was read, but not matched to a line.`, change: "One of us has to check it against the document.", sources: [u.fact.id], ours: true }); suppose(u.key, u.location, u.fact.norm || u.fact.value); }
+  const g07 = r.checks.find((c) => c.id === "G-07" && c.result === "missing");
+  if (g07) { add(g07, `A loss run that covers ${LIMITS.lossYears} years and is dated within the last ${LIMITS.lossRunDays} days.`); dropped.add("G-07"); }
+  // These three are found by an agent, because they take judgement.
+  const found = (id: string) => r.findings.find((f) => f.sources.includes(id) && (id === "G-13" || f.severity !== "info"));
+  const FOUND: [string, string][] = [["G-13", `A signed broker of record letter that names ${broker}.`], ["G-14", "A written explanation from the client of what our own records show. We ask without accusing anyone."], ["G-15", "Proof of what has been done about the cause of these claims, such as finished works and an inspection since."]];
+  for (const [id, change] of FOUND) { const f = found(id) ?? (id === "G-15" ? r.findings.find((x) => x.severity !== "info" && /liability loss pattern/i.test(x.title)) : undefined); if (f) out.push({ key: `${id}@0`, rule: id, title: TITLE(id), now: f.detail, change, sources: f.sources }); }
+  if (!out.length) return null;
+
+  const then = applyGuidelines({ ...r, facts: [...facts.filter((f) => !assumed.some((a) => a.key === f.key && a.location === f.location)), ...assumed], losses, premiums, today }).filter((c) => !dropped.has(c.id) || c.result === "pass");
+  return { barriers: out, opens: allowedActions(then).includes("quote") };
+}
