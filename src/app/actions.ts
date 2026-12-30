@@ -5,7 +5,9 @@ import { become, requireUser, signIn, signOut } from "@/lib/auth";
 import type { Decision, FactKey, User } from "@/lib/domain";
 import * as subs from "@/lib/submissions";
 import { asActor } from "@/lib/record";
+import { asVisitor, welcome } from "@/lib/visitor";
 import { MAY_PREPARE } from "@/lib/domain";
+import { goOn } from "@/lib/agents/orchestrator";
 
 export type Result = { error?: string; id?: string };
 async function act(fn: (u: User) => Promise<string | void>): Promise<Result> {
@@ -22,6 +24,8 @@ async function uploads(f: FormData) {
 export async function signInAction(_: Result, f: FormData): Promise<Result> {
   const error = await signIn(text(f, "user"), text(f, "password"));
   if (error) return { error };
+  try { const who = await welcome(); if (who) await asVisitor(who, subs.ready); }
+  catch (e) { if (e instanceof subs.UserError) return { error: e.message }; console.error(e); return { error: "The samples could not be set out. Try again in a moment." }; }
   redirect("/");
 }
 export async function signOutAction() { await signOut(); redirect("/sign-in"); }
@@ -42,6 +46,7 @@ export async function setAmountAction(id: string, item: string, value: string, r
 export async function undoFactAction(id: string, key: FactKey, location: number) { return act((u) => subs.undoFact(id, u, key, location)); }
 export async function reopenAction(id: string, reason: string) { return act((u) => subs.reopen(id, u, reason)); }
 export async function passOnAction(id: string) { return act((u) => subs.passToUnderwriter(id, u)); }
+export async function goOnAction(id: string) { return act(async (u) => { if (!MAY_PREPARE.includes(u.role)) throw new subs.UserError("Your role can view submissions but not change them."); await goOn(id, asActor(u)); }); }
 export async function takeBackAction(id: string) { return act((u) => subs.takeBack(id, u)); }
 export async function remindAction(id: string) { return act((u) => subs.remind(id, u)); }
 export async function markReadAction(id: string) { return act((u) => subs.markRead(id, u)); }

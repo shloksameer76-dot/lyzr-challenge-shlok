@@ -1,15 +1,17 @@
 import { currentUser } from "@/lib/auth";
-import { explain } from "@/lib/gemini";
-import { intelligenceAgent, logQuestion, questionsToday } from "@/lib/agents/intelligence";
+import { explain, sampleMode } from "@/lib/gemini";
+import { DayError, QuotaError, takeShare } from "@/lib/limits";
+import { intelligenceAgent, logQuestion } from "@/lib/agents/intelligence";
 
 export const maxDuration = 120;
+const STILL = " Every page, figure and saved read still works.";
 /** Answers as a stream of lines: first what is being checked, each as { note }, then { answer } or { error }. It stops working when the person does. */
 export async function POST(req: Request) {
   const user = await currentUser();
   if (!user) return Response.json({ error: "Sign in again." }, { status: 401 });
   const { question, current, before } = await req.json().catch(() => ({}));
   if (typeof question !== "string" || question.trim().length < 3 || question.length > 500) return Response.json({ error: "Ask a question in up to 500 characters." }, { status: 400 });
-  if ((await questionsToday(user.name)) >= 40) return Response.json({ error: "You have reached today's limit of 40 questions." }, { status: 429 });
+  try { if (!sampleMode()) await takeShare("question"); } catch (e) { if (!(e instanceof QuotaError)) throw e; return Response.json({ error: `${e.message}${STILL}` }, { status: 429 }); }
   const text = (x: unknown) => typeof x === "string" && x.length > 0, last = before && text(before.question) && text(before.answer) ? { question: before.question.slice(0, 500), answer: before.answer.slice(0, 2000) } : undefined;
   const stop = new AbortController(), halt = () => stop.abort(new Error("Stopped by the person who asked."));
   req.signal.addEventListener("abort", halt, { once: true });
@@ -22,7 +24,7 @@ export async function POST(req: Request) {
       } catch (e) {
         if (!stop.signal.aborted) console.error(e);
         await logQuestion(user.name, question, null);
-        put({ error: explain(e).replace(" What was already read is kept.", "").replace(" Your documents are safe.", "") });
+        put({ error: explain(e).replace(" What was already read is kept.", "").replace(" Your documents are safe.", "") + (e instanceof DayError ? STILL : "") });
       }
       try { c.close(); } catch { /* the person has already gone */ }
     },

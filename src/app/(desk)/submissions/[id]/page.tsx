@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { whatChanged } from "@/lib/changes";
 import { getDesk, hasReply } from "@/lib/desk";
 import { MAY_PREPARE, isClosed, type Decision } from "@/lib/domain";
-import { savedFor } from "@/lib/agents/orchestrator";
+import { canGoOn, getRuns, savedFor } from "@/lib/agents/orchestrator";
 import { inPlaces, longDate } from "@/lib/schedule";
 import { sampleMode } from "@/lib/gemini";
 import { conflictsIn, guidelineHit, lossSummary, missingFacts, totalInsuredValue } from "@/lib/guidelines";
@@ -33,7 +33,7 @@ export default async function Page({ params, searchParams }: Params) {
   const props: FileProps = {
     row, me: { id: user.id, name: user.name, role: user.role }, start: { tab: tab === "emails" || tab === "record" ? tab : "overview", src, send: !!send },
     docs: docs.map(({ id: key, ref, filename, lines }) => ({ id: key, ref, filename, lines, name: name(ref) })),
-    run: run ? { version: run.version, status: run.status, stage: run.stage, stale: run.stale, error: run.error, note: run.note } : null, noKey: !run && sampleMode() && !s.sample, live: isLive(result), result, saved: saved ? longDate(saved.readAt.slice(0, 10)) : null,
+    run: run ? { version: run.version, status: run.status, stage: run.stage, stale: run.stale, error: run.error, note: run.note } : null, goOn: !!run && (run.status === "failed" || run.stale) && !!canGoOn(await getRuns(id), docs), noKey: !run && sampleMode() && !s.sample, live: isLive(result), result, saved: saved ? longDate(saved.readAt.slice(0, 10)) : null,
     records: [...(result?.records ?? []), ...hazards, ...cited], conflicts: conflictsIn(facts), missing: facts.length ? missingFacts(facts) : [], guide: result ? guideRows(result, (ref) => docWords(docs, ref, row.first)) : [],
     totals: { value: totalInsuredValue(facts).total, ...lossSummary(result?.losses ?? [], result?.premiums ?? []) }, changes: earlier && result ? whatChanged(earlier, result) : [], twins: twins.map((t) => ({ id: t.id, broker: t.broker })),
     blocked: Object.fromEntries((["quote", "decline", "refer"] as Decision[]).map((d) => [d, result ? (whyNot(d, user, s, result, twins.length) ?? null) : null])) as FileProps["blocked"],

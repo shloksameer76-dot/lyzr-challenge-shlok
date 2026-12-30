@@ -11,9 +11,10 @@ import { plainResult } from "../words";
 import { keepEarlier } from "./keep";
 import { letter } from "./letter";
 import { NoKeyError, explain, sampleMode, waits } from "../gemini";
+import { QuotaError } from "../limits";
 import { SYSTEM, append, type Actor } from "../record";
 import { findSaved } from "../saved-runs";
-import { UserError, getDocs, getRun, unreadable, getSubmission, type Run } from "../submissions";
+import { LimitError, UserError, getDocs, getRun, runState, unreadable, getSubmission, type Run } from "../submissions";
 import { INTAKE_PROMPT, intakeAgent } from "./intake";
 import { RISK_PROMPT, riskAgent } from "./risk";
 import { promptHash } from "./shared";
@@ -26,15 +27,25 @@ const agent = (n: AgentName): Actor => ({ name: `${n[0].toUpperCase()}${n.slice(
 /**
  * reread = false keeps the details already read, including a person's corrections, and only thinks again.
  * New documents are always read. A read that failed part of the way carries on from the agent that failed.
+ *
+ * A server on Vercel is stopped after five minutes, whatever it is doing. So no agent is started once this read has taken HAND_OVER_MS:
+ * it returns "more", and the page asks for the rest. If a server goes away without a word, its read goes quiet, and the next page to look carries it on.
  */
-export async function runPipeline(submissionId: string, by: Actor, reread: boolean): Promise<void> {
+export const HAND_OVER_MS = 120_000, BEAT_MS = 10_000;
+export async function runPipeline(submissionId: string, by: Actor, reread: boolean, handOver = HAND_OVER_MS): Promise<"done" | "more"> {
+  const t0 = Date.now(), me = randomUUID();
   const run = await tx(async (t) => {
     const [s] = await t<{ status: any; sample: string | null }>("select status, sample from submissions where id = $1 for update", [submissionId]);
     if (!s) throw new UserError("This submission no longer exists.");
     if (isClosed(s.status)) throw new UserError("This submission has been decided. It can no longer be changed.");
-    const [last] = await t<Run & { live: boolean }>("select *, started_at > now() - interval '6 minutes' as live from runs where submission_id = $1 order by version desc limit 1", [submissionId]);
+    const [last] = await t<Run>(`select *, ${runState} from runs where submission_id = $1 order by version desc limit 1`, [submissionId]);
     if (sampleMode() && !s.sample) throw new NoKeyError(NO_KEY);
-    if (last?.status === "running" && last.live) throw new UserError("The agents are already reading this file.");
+    if (last?.status === "running" && !last.quiet) throw new UserError("The agents are already reading this file.");
+    if (last?.status === "running" && !(last as Run & { expired: boolean }).expired) {
+      const [old] = await t<Run>("select * from runs where submission_id = $1 and version = $2", [submissionId, last.version - 1]);
+      await t("update runs set holder = $2, beat = now(), resumed = resumed + 1, note = null where id = $1", [last.id, me]);
+      return { id: last.id, version: last.version, result: last.result, fromDocs: last.stage === "intake", at: last.stage as AgentName, entered: last.result.facts.filter((f) => f.enteredBy), amounts: [...(old?.result.losses ?? []), ...(old?.result.premiums ?? [])].filter((x) => x.enteredBy), before: (old?.result.facts ?? []).filter((f) => !f.enteredBy) };
+    }
     if (last?.status === "running") await t("update runs set status = 'failed', error = 'Reading stopped before it finished.', finished_at = now() where id = $1", [last.id]);
     const id = randomUUID(), version = (last?.version ?? 0) + 1;
     const refs = (await t<{ ref: string }>("select ref from documents where submission_id = $1", [submissionId])).map((d) => d.ref);
@@ -43,7 +54,7 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
     const entered = (last?.result.facts ?? []).filter((f) => f.enteredBy);
     const start: RunResult = fromDocs ? { ...EMPTY_RESULT, facts: entered } : at === "verification" ? { ...EMPTY_RESULT, read: last!.result.read, facts: last!.result.facts, losses: last!.result.losses, premiums: last!.result.premiums, notes: last!.result.notes, stages: last!.result.stages.filter((x) => x.name === "intake") } : last!.result;
     const amounts = [...(last?.result.losses ?? []), ...(last?.result.premiums ?? [])].filter((x) => x.enteredBy);
-    await t("insert into runs (id, submission_id, version, status, stage, result) values ($1,$2,$3,'running',$4,$5)", [id, submissionId, version, at, JSON.stringify(start)]);
+    await t("insert into runs (id, submission_id, version, status, stage, result, holder, beat) values ($1,$2,$3,'running',$4,$5,$6,now())", [id, submissionId, version, at, JSON.stringify(start), me]);
     await append(t, submissionId, by, "read_started", version === 1 ? "The agents began their first read" : `The agents began read ${version}`, { version, reread: fromDocs });
     return { id, version, result: start, fromDocs, entered, amounts, at, before: (last?.result.facts ?? []).filter((f) => !f.enteredBy) };
   });
@@ -53,7 +64,7 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
   const save = async (info: StageInfo, next: AgentName | null, patch: Partial<RunResult>, summary: string) => {
     result = { ...result, ...patch, stages: [...result.stages, info] };
     await tx(async (t) => {
-      const mine = await t("update runs set result = $2, stage = coalesce($3, stage), note = null where id = $1 and status = 'running' returning id", [run.id, JSON.stringify(result), next]);
+      const mine = await t("update runs set result = $2, stage = coalesce($3, stage), note = null, beat = now() where id = $1 and status = 'running' and holder = $4 returning id", [run.id, JSON.stringify(result), next, me]);
       if (!mine.length) throw new Error("This read was replaced by a newer one.");
       await t("insert into prompts (hash, stage, body) values ($1,$2,$3) on conflict do nothing", [info.promptHash, info.name, PROMPT[info.name]]);
       await append(t, submissionId, agent(info.name), "agent_finished", summary, { version: run.version, run: info, output: patch });
@@ -61,7 +72,7 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
     if (next) stage = next;
   };
 
-  const note = async (n: string | null) => { await q("update runs set note = $2 where id = $1", [run.id, n]); };
+  const note = async (n: string | null) => { await q("update runs set note = $2 where id = $1 and holder = $3", [run.id, n, me]); };
   const work = async () => {
     const s = (await getSubmission(submissionId))!, docs = await getDocs(submissionId);
     words = (x) => plainResult(x, docs, s.contact.split(" ")[0], result.facts);
@@ -86,6 +97,8 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
     };
     await applyRules();
 
+    const pauseHere = () => { if (stage !== run.at && Date.now() - t0 > handOver) throw new HandOver(); };
+    pauseHere();
     let findings = result.findings, records = result.records, k = result.risk;
     if (stage === "verification") {
       const looked = (who: Actor) => (tool: string, input: unknown, found: unknown) => tx((t) => append(t, submissionId, who, "looked_up", LOOKUP[tool]?.(input as any) ?? tool, { version: run.version, tool, input, found }));
@@ -95,11 +108,13 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
       findings = v.findings; records = v.records;
       if (more) await applyRules(`Verification found ${more} more ${more === 1 ? "value" : "values"} in the documents. `);
     }
+    pauseHere();
     if (stage === "risk") {
       const { stage: info, ...raw } = await riskAgent(result, findings, records), r = words({ risk: raw }).risk;
       await save(info, "triage", { risk: r }, `Named ${r.factors.length} risk factors`);
       k = r;
     }
+    pauseHere();
     const d = words(await triageAgent(result, findings, k, records, s));
     const named = await getSubmission(submissionId);
     d.recommendation.broker_email = letter(d.recommendation, named?.insured ?? "", s.contact);
@@ -107,19 +122,53 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
 
     const start = bestFact(result.facts, "effective_date");
     await tx(async (t) => {
-      await t("update runs set status = 'done', finished_at = now() where id = $1 and status = 'running'", [run.id]);
+      await t("update runs set status = 'done', finished_at = now() where id = $1 and status = 'running' and holder = $2", [run.id, me]);
       await t("update submissions set status = case when status = 'new' then 'review' else status end, effective_date = coalesce($2, effective_date), insured = case when insured = '' then 'Name not found' else insured end where id = $1", [submissionId, start?.norm || null]);
     });
   };
-  try { await waits.run(note, work); } catch (e) {
+  const beat = setInterval(() => void q("update runs set beat = now() where id = $1 and status = 'running' and holder = $2", [run.id, me]).catch(() => {}), BEAT_MS);
+  beat.unref();
+  try { await waits.run(note, work); return "done"; } catch (e) {
+    if (e instanceof HandOver) { await q("update runs set beat = to_timestamp(0), holder = null where id = $1 and holder = $2", [run.id, me]); return "more"; }
     console.error(`Read of ${submissionId} failed at ${stage}:`, e);
     const said = explain(e);
     await tx(async (t) => {
-      const mine = await t("update runs set status = 'failed', error = $2, note = null, finished_at = now() where id = $1 and status = 'running' returning id", [run.id, said]);
+      const mine = await t("update runs set status = 'failed', error = $2, note = null, finished_at = now() where id = $1 and status = 'running' and holder = $3 returning id", [run.id, said, me]);
       if (mine.length) await append(t, submissionId, SYSTEM, "read_failed", "The read did not finish", { version: run.version, stage, error: String((e as Error)?.message ?? e).slice(0, 500) });
     });
-    throw new UserError(said);
-  }
+    throw e instanceof QuotaError || (e as { status?: number })?.status === 429 ? new LimitError(said) : new UserError(said);
+  } finally { clearInterval(beat); }
+}
+class HandOver extends Error {}
+
+/**
+ * For when the agents cannot be used and the work cannot wait. The appetite guide is applied again to the file as it is now,
+ * and the agents' last suggestion is kept only as far as the guide still allows it. The record says so. New documents still have to be read.
+ */
+export async function goOn(submissionId: string, by: Actor) {
+  const s = await getSubmission(submissionId), docs = await getDocs(submissionId);
+  if (!s) throw new UserError("This submission no longer exists.");
+  await tx(async (t) => {
+    const [now] = await t<{ status: any }>("select status from submissions where id = $1 for update", [submissionId]);
+    if (isClosed(now.status)) throw new UserError("This submission has been decided. It can no longer be changed.");
+    const runs = await t<Run>(`select *, ${runState} from runs where submission_id = $1 order by version desc`, [submissionId]), last = runs[0], base = canGoOn(runs, docs);
+    if (!base) throw new UserError("The agents have not read all of this file yet, so there is no suggestion to go on with.");
+    const at = new Date().toISOString(), r = { ...base.result, facts: last.result.facts, losses: last.result.losses, premiums: last.result.premiums, unreadable: unreadable(docs) };
+    const checks = applyGuidelines({ ...r, today: new Date() }), kept = holdToRules(r.recommendation!, checks, r.findings, r.facts);
+    const result: RunResult = { ...r, checks, guidelineVersion: GUIDELINE_VERSION, unchecked: at, recommendation: { ...kept, broker_email: letter(kept, s.insured, s.contact) } };
+    await t("insert into runs (id, submission_id, version, status, result, finished_at) values ($1,$2,$3,'done',$4,now())", [randomUUID(), submissionId, last.version + 1, JSON.stringify(result)]);
+    await append(t, submissionId, by, "went_on", "Went on without the agents. The appetite guide was applied again, and their earlier suggestion kept where the guide allows it", { version: last.version + 1, suggestionFrom: base.version, checks, recommendation: result.recommendation });
+  });
+}
+/** The read whose suggestion can still be used: the agents have finished one, and no document has arrived since. */
+export function canGoOn(runs: Run[], docs: { ref: string }[]): Run | undefined {
+  const last = runs[0], base = runs.find((r) => r.status === "done" && r.result.recommendation);
+  return last && last.status !== "running" && (last.status === "failed" || last.stale) && base && last.result.facts.length && docs.every((d) => base.result.read?.includes(d.ref)) ? base : undefined;
+}
+export const getRuns = (id: string) => q<Run>(`select *, ${runState} from runs where submission_id = $1 order by version desc`, [id]);
+/** A file nobody could read yet still has to say why. */
+export async function couldNotStart(submissionId: string, why: string) {
+  await q("insert into runs (id, submission_id, version, status, stage, result, error, finished_at) select $1, $2, 1, 'failed', 'intake', $3, $4, now() where not exists (select 1 from runs where submission_id = $2) on conflict do nothing", [randomUUID(), submissionId, JSON.stringify(EMPTY_RESULT), why]);
 }
 
 /** True when there is a saved run of exactly these documents, and nobody has corrected a value that it would lose. */
@@ -142,8 +191,8 @@ export async function applySaved(submissionId: string, by: Actor) {
   await tx(async (t) => {
     const [s] = await t<{ status: any }>("select status from submissions where id = $1 for update", [submissionId]);
     if (!s || isClosed(s.status)) throw new UserError("This submission has been decided. It can no longer be changed.");
-    const [last] = await t<Run & { live: boolean }>("select *, started_at > now() - interval '6 minutes' as live from runs where submission_id = $1 order by version desc limit 1", [submissionId]);
-    if (last?.status === "running" && last.live) throw new UserError("The agents are already reading this file.");
+    const [last] = await t<Run>(`select *, ${runState} from runs where submission_id = $1 order by version desc limit 1`, [submissionId]);
+    if (last?.status === "running" && !last.quiet) throw new UserError("The agents are already reading this file.");
     if (last?.status === "running") await t("update runs set status = 'failed', error = 'Reading stopped before it finished.', finished_at = now() where id = $1", [last.id]);
     for (const p of saved.prompts) await t("insert into prompts (hash, stage, body) values ($1,$2,$3) on conflict do nothing", [p.hash, p.stage, p.body]);
     const version = (last?.version ?? 0) + 1;

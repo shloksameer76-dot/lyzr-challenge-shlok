@@ -1,20 +1,16 @@
 /** Test accounts for the demo. In use at Tarnfield, this file is replaced by their single sign-on. */
-import { createHmac, timingSafeEqual } from "node:crypto";
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { q } from "./db";
 import { USERS, type User } from "./domain";
+import { origin, same, sign, visitor } from "./visitor";
 
 const COOKIE = "caseready", HOURS = 12;
-/** Signing in needs a secret. The database address is one already, so a deployment works without setting another. */
-const secret = () => { const v = process.env.SESSION_SECRET ?? process.env.DATABASE_URL ?? process.env.POSTGRES_URL; if (v) return `caseready:${v}`; if (process.env.VERCEL) throw new Error("SESSION_SECRET is not set."); return "local-only"; };
 /** With no DEMO_PASSWORD the demo opens in one click. Set one to keep it to people you have told. */
 export const needsPassword = () => !!process.env.DEMO_PASSWORD;
-const sign = (s: string) => createHmac("sha256", secret()).update(s).digest("base64url");
-const same = (a: string, b: string) => { const x = Buffer.from(sign(a)), y = Buffer.from(sign(b)); return timingSafeEqual(x, y); };
 
 export async function signIn(userId: string, password: string): Promise<string | undefined> {
-  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
+  const ip = await origin();
   const [{ n }] = await q<{ n: number }>("select count(*)::int as n from sign_in_attempts where key = $1 and at > now() - interval '10 minutes'", [ip]);
   if (n >= 10) return "Too many tries. Wait ten minutes, then try again.";
   const user = USERS.find((u) => u.id === userId);
@@ -34,7 +30,7 @@ export async function become(userId: string) {
 export const signOut = async () => { (await cookies()).delete(COOKIE); };
 export async function currentUser(): Promise<User | undefined> {
   const [id, exp, mac] = ((await cookies()).get(COOKIE)?.value ?? "").split(".");
-  if (!mac || !same(mac, sign(`${id}.${exp}`)) || Number(exp) < Date.now()) return;
+  if (!mac || !same(mac, sign(`${id}.${exp}`)) || Number(exp) < Date.now() || (await visitor()) === "") return;
   return USERS.find((u) => u.id === id);
 }
 export async function requireUser() { return (await currentUser()) ?? redirect("/sign-in"); }

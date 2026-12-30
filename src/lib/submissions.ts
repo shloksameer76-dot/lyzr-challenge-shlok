@@ -9,45 +9,55 @@ import { GUIDELINE_VERSION, allowedActions, applyGuidelines, bestFact, factsFor,
 import { sampleMode } from "./gemini";
 import { placeName } from "./schedule";
 import { workingDaysBefore } from "./priority";
+import { origin, visitor } from "./visitor";
 import { SYSTEM, append, asActor, verifyChain, type Actor, type EventRow } from "./record";
 
 export type Submission = {
   id: string; insured: string; subject: string; broker: string; contact: string; email: string; body: string; received_at: Date; status: Status;
   desk: number; owner_id: string | null; effective_date: string | null; first_response_at: Date | null; entry_ref: string | null; sample: string | null; next_event: number;
 };
-export type Run = { id: string; submission_id: string; version: number; status: "running" | "done" | "failed"; stage: string | null; started_at: Date; finished_at: Date | null; stale: boolean; result: RunResult; error: string | null; note: string | null };
+export type Run = { id: string; submission_id: string; version: number; status: "running" | "done" | "failed"; quiet?: boolean; resumed: number; stage: string | null; started_at: Date; finished_at: Date | null; stale: boolean; result: RunResult; error: string | null; note: string | null };
 export type DocRow = Doc & { id: string; added_at: Date; added_by: string };
 export type Upload = { filename: string; bytes: Buffer };
 
 /** A mistake the person can fix. Its message is shown to them as written. */
 export class UserError extends Error {}
-const RUN_TIMEOUT = "interval '6 minutes'";
+/** The agents cannot be used for now: a limit for the day has been reached, here or at Google. */
+export class LimitError extends UserError {}
+/** A read that has said nothing for this long has lost its server. It is carried on, but not for ever. */
+export const QUIET = "coalesce(beat, started_at) < now() - interval '45 seconds'", MOST = 6;
+export const runState = `status, (status = 'running' and ${QUIET}) as quiet, (status = 'running' and ${QUIET} and resumed >= ${MOST}) as expired`;
+const MINE = "($2::text is null or desk in (select n from desks where visitor = $2))";
 
 /* Reading */
 
-export async function getSubmission(id: string) { return (await q<Submission>("select * from submissions where id = $1", [id]))[0]; }
+/** Undefined when it does not exist, or is on another visitor's desk. */
+export async function getSubmission(id: string) { return (await q<Submission>(`select * from submissions where id = $1 and ${MINE}`, [id, await visitor()]))[0]; }
 export async function getDocs(id: string) { return q<DocRow>("select id, ref, filename, sha256, lines, added_at, added_by from documents where submission_id = $1 order by added_at, ref", [id]); }
 export async function getRun(id: string): Promise<Run | undefined> {
-  const [r] = await q<Run & { expired: boolean }>(`select *, (status = 'running' and started_at < now() - ${RUN_TIMEOUT}) as expired from runs where submission_id = $1 order by version desc limit 1`, [id]);
+  const [r] = await q<Run & { expired: boolean }>(`select *, ${runState} from runs where submission_id = $1 order by version desc limit 1`, [id]);
   return r?.expired ? { ...r, status: "failed", error: "Reading stopped before it finished." } : r;
 }
 /** The last finished read before this one, to show what changed. */
 export async function getEarlierResult(id: string, version: number) { return (await q<{ result: RunResult }>("select result from runs where submission_id = $1 and version < $2 and status = 'done' order by version desc limit 1", [id, version]))[0]?.result; }
 export type LastDecision = { at: string; by: string; decision: Decision; recommended: Action; differs: boolean; reason: string; value: number | null };
-export type ListRow = Submission & { run_status: string | null; run_stage: string | null; run_error: string | null; stale: boolean | null; result: RunResult | null; docs: number; run_started: Date | null; run_finished: Date | null;
+export type ListRow = Submission & { run_status: string | null; run_stage: string | null; run_error: string | null; stale: boolean | null; result: RunResult | null; docs: number; run_started: Date | null; run_finished: Date | null; /** Its server went away, and nothing has carried it on yet. */ run_quiet: boolean; run_resumed: number | null;
   replied_at: string | null; nudged: boolean; read_by_compliance: boolean; last_decision: LastDecision | null };
 /** The samples can be set out again. Each time is a new desk, because nothing on an old record is ever removed. */
-const DESK = "(select coalesce(max(desk), 1) from submissions)";
+async function deskNow(): Promise<number> {
+  const v = await visitor();
+  return (v === null ? await q<{ n: number }>("select coalesce(max(desk), 1) as n from submissions") : await q<{ n: number }>("select coalesce(max(n), 0) as n from desks where visitor = $1 and ready", [v]))[0].n;
+}
 export async function listSubmissions(): Promise<ListRow[]> {
   await ready(); // the page and its layout load side by side, so either may be first
-  return q<ListRow>(`select s.*, case when r.status = 'running' and r.started_at < now() - ${RUN_TIMEOUT} then 'failed' else r.status end as run_status, r.stage as run_stage, r.error as run_error, r.stale, r.result, r.started_at as run_started, r.finished_at as run_finished,
+  return q<ListRow>(`select s.*, case when r.expired then 'failed' else r.status end as run_status, coalesce(r.quiet, false) as run_quiet, r.resumed as run_resumed, r.stage as run_stage, r.error as run_error, r.stale, r.result, r.started_at as run_started, r.finished_at as run_finished,
     e.replied_at, coalesce(e.nudged, false) as nudged, coalesce(e.read_by_compliance, false) as read_by_compliance, d.last_decision,
     (select count(*)::int from documents d where d.submission_id = s.id and d.ref <> 'D0') as docs
-    from submissions s left join lateral (select * from runs where submission_id = s.id order by version desc limit 1) r on true
+    from submissions s left join lateral (select *, ${runState.replace("status, ", "")} from runs where submission_id = s.id order by version desc limit 1) r on true
     left join lateral (select max(at) filter (where type = 'reply_added') as replied_at, max(idx) filter (where type = 'reminded') > max(idx) filter (where type in ('received','passed_on','taken_back','broker_asked','reply_added','decided','reopened')) as nudged,
       max(idx) filter (where type = 'record_read') > max(idx) filter (where type = 'decided') as read_by_compliance from events where submission_id = s.id) e on true
     left join lateral (select payload::jsonb - 'seen' || jsonb_build_object('at', at, 'by', actor) as last_decision from events where submission_id = s.id and type = 'decided' order by idx desc limit 1) d on true
-    where s.desk = ${DESK} order by s.received_at`);
+    where s.desk = $1 order by s.received_at`, [await deskNow()]);
 }
 export async function getRecord(id: string) {
   const s = await getSubmission(id);
@@ -86,10 +96,11 @@ export type NewSubmission = { insured: string; subject: string; broker: string; 
 export async function createSubmission(n: NewSubmission, uploads: Upload[], actor: Actor, opts: { receivedAt?: Date; sample?: string; desk?: number } = {}) {
   const note: Upload = { filename: "Broker's email", bytes: Buffer.from(`Subject: ${n.subject}\n${n.body}`) };
   const files = [{ ...note, lines: await readLines("email.txt", note.bytes) }, ...(await parseUploads(uploads))];
+  const desk = opts.desk ?? (await deskNow());
   return tx(async (t) => {
-    const [{ next }] = await t<{ next: number }>("select coalesce(max(substring(id from 4)::int), 2040) + 1 as next from submissions");
+    const [{ next }] = await t<{ next: string }>("select nextval('submission_numbers') as next");
     const id = `TF-${next}`;
-    await t("insert into submissions (id, insured, subject, broker, contact, email, body, received_at, sample, desk) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,coalesce($10, (select max(desk) from submissions), 1))", [id, n.insured, n.subject, n.broker, n.contact, n.email, n.body, opts.receivedAt ?? new Date(), opts.sample ?? null, opts.desk ?? null]);
+    await t("insert into submissions (id, insured, subject, broker, contact, email, body, received_at, sample, desk) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)", [id, n.insured, n.subject, n.broker, n.contact, n.email, n.body, opts.receivedAt ?? new Date(), opts.sample ?? null, desk]);
     const added = await addDocs(t, id, files, actor);
     await append(t, id, actor, "received", `Submission received from ${n.broker} with ${uploads.length} ${uploads.length === 1 ? "document" : "documents"}`, { ...n, documents: added }, opts.receivedAt);
     return id;
@@ -127,7 +138,7 @@ const EARLIER: [insured: string, kind: string, broker: string, contact: string, 
 async function seedEarlier(desk: number) {
   for (const [insured, kind, broker, contact, decision, recommended, value, firstAnswer, daysAgo, by, reason] of EARLIER) await tx(async (t) => {
     const u = USERS.find((x) => x.id === by)!, decided = workingDaysBefore(new Date(), daysAgo), received = workingDaysBefore(decided, firstAnswer);
-    const [{ next }] = await t<{ next: number }>("select coalesce(max(substring(id from 4)::int), 2040) + 1 as next from submissions"), id = `TF-${next}`;
+    const [{ next }] = await t<{ next: string }>("select nextval('submission_numbers') as next"), id = `TF-${next}`;
     await t("insert into submissions (id, insured, subject, broker, contact, email, body, received_at, sample, status, first_response_at, desk) values ($1,$2,$3,$4,$5,'','',$6,$7,$8,$9,$10)", [id, insured, kind, broker, contact, received, EARLIER_SAMPLE, decision === "quote" ? "quoted" : "declined", decided, desk]);
     await append(t, id, SYSTEM, "received", `${contact} at ${broker} sent a submission`, { sample: "A short sample record with no documents behind it" }, received);
     await append(t, id, asActor(u), "decided", decision === "quote" ? "Approved to quote" : "Declined", { decision, reason, recommended, differs: decision !== recommended, value }, decided);
@@ -145,7 +156,7 @@ async function carryOver(id: string, sample: string, desk: number) {
   await stageSample(id);
 }
 async function reuse(id: string, sample: string, desk: number): Promise<boolean> {
-  const [old] = await q<{ id: string; finished_at: Date; result: RunResult }>("select s.id, r.finished_at, r.result from runs r join submissions s on s.id = r.submission_id where s.sample = $1 and s.desk < $2 and r.version = 1 and r.status = 'done' order by s.desk desc limit 1", [sample, desk]);
+  const [old] = await q<{ id: string; finished_at: Date; result: RunResult }>("select s.id, r.finished_at, r.result from runs r join submissions s on s.id = r.submission_id where s.sample = $1 and s.desk < $2 and ($3::text is null or s.desk in (select n from desks where visitor = $3)) and r.version = 1 and r.status = 'done' order by s.desk desc limit 1", [sample, desk, await visitor()]);
   if (!old || !isLive(old.result)) return false;
   const print = async (x: string) => (await getDocs(x)).filter((d) => d.ref !== "D0").map((d) => d.sha256);
   const mine = await print(id), then = await print(old.id);
@@ -161,32 +172,68 @@ async function reuse(id: string, sample: string, desk: number): Promise<boolean>
 /** True when these results came from Gemini, and not from the written samples. */
 export const isLive = (r: RunResult | null | undefined) => !!r?.stages.length && r.stages.every((x) => x.model !== "sample results");
 
-async function seedDesk(desk: number) {
-  const claimed = await tx(async (t) => { await t("select pg_advisory_xact_lock(727003)"); return (await t("insert into prompts (hash, stage, body) values ($1, 'setup', '') on conflict do nothing returning hash", [desk === 1 ? "seeded" : `seeded-${desk}`])).length > 0; });
-  if (!claimed) return;
+async function setOut(desk: number) {
   await seedEarlier(desk);
   const metas = fs.readdirSync(SAMPLES).filter((d) => fs.existsSync(path.join(SAMPLES, d, "email.json"))).map(sampleMeta).sort((a, b) => b.receivedDaysAgo - a.receivedDaysAgo);
-  for (const m of metas) await carryOver(await createSubmission(m, sampleFiles(m.slug, m.files), SYSTEM, { receivedAt: workingDaysBefore(new Date(), m.receivedDaysAgo), sample: m.slug, desk }), m.slug, desk);
+  // The numbers follow the order they arrived in. The rest does not depend on each other, so it is done side by side.
+  const ids: [id: string, slug: string][] = [];
+  for (const m of metas) ids.push([await createSubmission(m, sampleFiles(m.slug, m.files), SYSTEM, { receivedAt: workingDaysBefore(new Date(), m.receivedDaysAgo), sample: m.slug, desk }), m.slug]);
+  await Promise.all(ids.map(([id, slug]) => carryOver(id, slug, desk)));
+}
+async function seedShared(desk: number) {
+  const claimed = await tx(async (t) => { await t("select pg_advisory_xact_lock(727003)"); return (await t("insert into prompts (hash, stage, body) values ($1, 'setup', '') on conflict do nothing returning hash", [desk === 1 ? "seeded" : `seeded-${desk}`])).length > 0; });
+  if (claimed) await setOut(desk);
+}
+const DESKS_A_DAY = { visitor: 20, origin: 80 };
+/** Sets out a desk for one visitor. It only counts once it is complete, so a visitor never sees half of one. */
+async function seedOwn(who: string, again: boolean) {
+  const from = await origin();
+  for (const until = Date.now() + 60_000; ; ) {
+    const n = await tx(async (t) => {
+      await t("select pg_advisory_xact_lock(727003, hashtext($1))", [who]);
+      const [c] = await t<{ done: number; making: number; recent: number; mine: number; near: number }>(`select (count(*) filter (where visitor = $1 and ready))::int as done, (count(*) filter (where visitor = $1 and not ready and made_at > now() - interval '60 seconds'))::int as making,
+        (count(*) filter (where visitor = $1 and made_at > now() - interval '20 seconds'))::int as recent, (count(*) filter (where visitor = $1 and made_at > now() - interval '1 day'))::int as mine, (count(*) filter (where origin = $2 and made_at > now() - interval '1 day'))::int as near from desks where visitor = $1 or origin = $2`, [who, from]);
+      if (!again && c.done) return 0;
+      if (c.making) return again ? -2 : -1;
+      if (again && c.recent) return -2;
+      if (c.mine >= DESKS_A_DAY.visitor || c.near >= DESKS_A_DAY.origin) throw new UserError("The samples have been set out many times today. Carry on with this desk, or come back tomorrow.");
+      return (await t<{ n: number }>("insert into desks (n, visitor, origin) values (nextval('desk_numbers'), $1, $2) returning n", [who, from]))[0].n;
+    });
+    if (!n) return;
+    if (n === -2) throw new UserError("The samples were set out again a moment ago.");
+    if (n > 0) {
+      try { await setOut(n); } catch (e) { await q("delete from desks where n = $1", [n]).catch(() => {}); throw e; } // the next try starts at once
+      await q("update desks set ready = true where n = $1", [n]); return;
+    }
+    if (Date.now() > until) throw new Error("The desk took too long to set out.");
+    await new Promise((r) => setTimeout(r, 400));
+  }
 }
 let seeded: Promise<void> | undefined;
-/** Puts the sample inbox in place the first time the product is opened. */
-export function ready() {
+/** Puts the sample inbox in place: once on a laptop, and once for each visitor on a public link. */
+export async function ready(): Promise<void> {
+  const who = await visitor();
+  if (who) { if (!(await deskNow())) await seedOwn(who, false); return; }
+  if (who === "") throw new Error("Nobody has been chosen to work as yet.");
   return (seeded ??= (async () => {
     const [{ n }] = await q<{ n: number }>("select count(*)::int as n from submissions");
-    if (n === 0) await seedDesk(1);
+    if (n === 0) await seedShared(1);
   })().catch((e) => { seeded = undefined; throw e; }));
 }
 /** Sets the samples out again on a new desk. Files and records from before stay in the database. */
 export async function startOver() {
+  const who = await visitor();
+  if (who) return seedOwn(who, true);
   const [{ desk, fresh }] = await q<{ desk: number; fresh: boolean }>(`select coalesce(max(desk), 1) as desk, exists (select 1 from prompts where hash = 'seeded-' || (select max(desk) from submissions) and first_used > now() - interval '30 seconds') as fresh from submissions`);
   if (fresh) throw new UserError("The samples were set out again a moment ago.");
-  await seedDesk(desk + 1);
+  await seedShared(desk + 1);
 }
 
 /* Acting. Every function checks the role and the state again, whatever the screen allowed. */
 
 async function lock(t: Q, id: string) {
-  const [s] = await t<Submission>("select * from submissions where id = $1 for update", [id]);
+  const who = await visitor();
+  const [s] = await t<Submission>(`select * from submissions where id = $1 and ${MINE} for update`, [id, who]);
   if (!s) throw new UserError("This submission no longer exists.");
   const [r] = await t<Run>("select * from runs where submission_id = $1 order by version desc limit 1", [id]);
   return { s, r };
@@ -361,7 +408,7 @@ export async function addReply(id: string, user: User, body: string, uploads: Up
   await tx(async (t) => {
     const { s, r } = await lock(t, id);
     open(s);
-    if (r?.status === "running" && Date.now() - new Date(r.started_at).getTime() < 360_000) throw new UserError("The agents are still reading. Add the reply when they finish.");
+    if (r?.status === "running" && (await t(`select 1 from runs where id = $1 and not (${QUIET})`, [r.id])).length) throw new UserError("The agents are still reading. Add the reply when they finish.");
     const added = await addDocs(t, id, files, asActor(user));
     await t("update submissions set status = 'review' where id = $1", [id]);
     if (r) await t("update runs set stale = true where id = $1", [r.id]);

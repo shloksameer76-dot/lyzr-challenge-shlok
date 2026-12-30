@@ -14,16 +14,22 @@ export const openAdd = (files: File[] = []) => send("cr-add", files);
 
 export async function startRead(id: string, reread = false, saved = false): Promise<string | undefined> {
   try {
-    const x = await fetch("/api/read", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, reread, saved }) });
-    if (!x.ok) return (await x.json().catch(() => ({}))).error ?? "The read did not finish. Try again.";
+    // A long read is done in turns, because a server may only work for a few minutes at a time.
+    for (let turn = 0; turn < 6; turn++) {
+      const x = await fetch("/api/read", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, reread, saved }) }), said = await x.json().catch(() => ({}));
+      if (x.status === 504) return; // its server ran out of time, and the page carries it on
+      if (!x.ok) return said.error ?? "The read did not finish. Try again.";
+      if (said.note) say(said.note);
+      if (!said.more) return;
+    }
   } catch { /* the read carries on at the server, and the page shows how far it got */ }
 }
 
-export function Desk({ who, next, active, replies, brokers }: { who: string; next: string[]; active: boolean; replies: { id: string; from: string }[]; brokers: string[] }) {
+export function Desk({ who, next, active, replies, brokers }: { who: string; next: { id: string; key: string }[]; active: boolean; replies: { id: string; from: string }[]; brokers: string[] }) {
   const router = useRouter(), path = usePathname(), started = useRef(new Set<string>()), busy = useRef(false);
   const [msg, setMsg] = useState<Say | null>(null), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
-    const on = (e: Event) => { const m = (e as CustomEvent<Say>).detail; clearTimeout(timer.current); setMsg(m); timer.current = setTimeout(() => setMsg(null), m.action ? 9000 : 4000); };
+    const on = (e: Event) => { const m = (e as CustomEvent<Say>).detail; clearTimeout(timer.current); setMsg(m); timer.current = setTimeout(() => setMsg(null), m.action || m.text.length > 90 ? 9000 : 4000); };
     addEventListener("cr-say", on); return () => removeEventListener("cr-say", on);
   }, []);
   const told = useRef(0);
@@ -34,9 +40,9 @@ export function Desk({ who, next, active, replies, brokers }: { who: string; nex
   // One new file at a time, so the free Gemini limit is not used up at once.
   useEffect(() => {
     if (busy.current) return;
-    const id = next.find((x) => !started.current.has(x));
+    const one = next.find((x) => !started.current.has(x.key)), id = one?.id;
     if (!id) return;
-    busy.current = true; started.current.add(id);
+    busy.current = true; started.current.add(one.key);
     void startRead(id).finally(() => { busy.current = false; router.refresh(); });
     setTimeout(() => router.refresh(), 800);
   }, [next, router]);
@@ -55,7 +61,7 @@ export function Desk({ who, next, active, replies, brokers }: { who: string; nex
       setTimeout(() => { router.refresh(); }, 700);
       const bad = await startRead(waiting);
       router.refresh();
-      say(bad ?? `${from} replied, and the agents have read it.`, location.pathname === `/submissions/${waiting}` ? undefined : ["Open it", () => router.push(`/submissions/${waiting}`)]);
+      say(bad ? `${from} replied. ${bad}` : `${from} replied, and it has been read.`, location.pathname === `/submissions/${waiting}` ? undefined : ["Open it", () => router.push(`/submissions/${waiting}`)]);
     }, 3500);
     return () => clearTimeout(t);
   }, [waiting, from, router]);

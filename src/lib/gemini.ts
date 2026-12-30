@@ -2,7 +2,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { GoogleGenAI, type Interactions } from "@google/genai";
 import { z } from "zod";
-import { QuotaError, takeSlot } from "./limits";
+import { DayError, QuotaError, noneLeft, takeSlot } from "./limits";
 import { reply as sampleReply } from "./sample-agents/answers";
 
 export const MODEL = process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";
@@ -10,7 +10,9 @@ export const MODEL = process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";
 const FALLBACK = (process.env.GEMINI_FALLBACK_MODELS ?? "gemini-3.1-flash-lite,gemini-3.8-flash").split(",").map((m) => m.trim()).filter((m) => m && m !== MODEL);
 /** A model that has just failed is left alone for a few minutes, so the next agent does not wait for it again. */
 const RESTING = new Map<string, number>(), REST_MS = 3 * 60_000;
-export const rested = () => RESTING.clear();
+export const rested = () => { RESTING.clear(); EMPTY.clear(); };
+/** When Google last said a model has nothing left today. */
+const EMPTY = new Map<string, number>(), RECENT_MS = 20 * 60_000;
 /** Lets the file being read say why nothing is moving, for example while waiting for Gemini's limit. */
 export const waits = new AsyncLocalStorage<(note: string | null) => Promise<void>>();
 /** The usual number of times an agent may go and look things up. After that it has to answer from what it has. */
@@ -96,6 +98,10 @@ export async function runAgent<T>(call: AgentCall<T>, send: Send = sendToGemini,
       // A bad request or a bad key would be refused by every model.
       if (!canRetry(e) && !poor && !absent) throw e;
       if (poor || absent || usedUp(e)) out.add(model);
+      if (usedUp(e)) {
+        EMPTY.set(model, Date.now());
+        if (all.every((m) => (EMPTY.get(m) ?? 0) > Date.now() - RECENT_MS)) { await noneLeft().catch(() => {}); throw new DayError(); }
+      }
       if (!poor) RESTING.set(model, Date.now() + REST_MS);
       const next = models.slice(i + 1).find((m) => !out.has(m));
       if (next) await waits.getStore()?.(`${model} ${poor ? "gave no usable answer" : tooSlow(e) ? "is too slow" : "is busy"}. Carrying on with ${next}.`);

@@ -68,12 +68,21 @@ The appetite guide is applied by code, never by a model. The agents suggest. Onl
 
 ## Put it on Vercel
 
-1. Import this repository.
-2. Add a Postgres database to the project from the Storage tab, for example Neon. It sets `DATABASE_URL`.
-3. Add `GEMINI_API_KEY` under Environment Variables.
-4. Redeploy.
+It fits the free plans of Vercel and Neon.
 
-`.env.example` lists the optional settings.
+1. Import this repository. The first deployment builds, but cannot open a desk until it has a database.
+2. Under **Storage**, create a Neon database in **Washington, D.C. (US East)** and connect it to the project. It sets `DATABASE_URL`. The app runs in the same place (`vercel.json`), which keeps every page quick.
+3. Under **Settings, Environment Variables**, add `GEMINI_API_KEY`.
+4. Redeploy. The tables are created when the first person opens a desk.
+
+Nothing else is required. `.env.example` lists the optional settings.
+
+**On a public link**
+
+- Each visitor gets a desk of their own, held by a signed cookie for 30 days. Nobody can open or change a file on another desk, and **Start over** only touches your own.
+- The free Gemini limit is shared, so each visitor has 12 agent reads and 20 questions a day, and each address has 30 and 60. The numbers are in `src/lib/limits.ts`.
+- When the limit is gone, the app says so and uses the saved run of the same files where there is one. After a correction, **Go on without the agents** applies the appetite guide again and keeps the agents' earlier suggestion only where the guide allows it. The record says which was used.
+- Vercel stops a server after five minutes. A long read hands over between agents, and if a server disappears, the next page to look carries the read on from the same agent.
 
 ## Check it
 
@@ -82,7 +91,7 @@ npm test
 npm run typecheck
 ```
 
-The tests use a stand-in for Gemini, so they need no key.
+The tests use a stand-in for Gemini, so they need no key. To run the ones for a public link against a real Postgres, set `TEST_DATABASE_URL` to an empty database and run `node --import tsx --test test/visitors.test.ts`.
 
 ## Where things are
 
@@ -92,6 +101,7 @@ The tests use a stand-in for Gemini, so they need no key.
 | `src/lib/gemini.ts` | The one place that talks to Gemini: limits, retries, other models |
 | `src/lib/guidelines.ts` | Tarnfield's appetite rules, applied by code |
 | `src/lib/submissions.ts` | Everything a person can do, with its permission checks |
+| `src/lib/visitor.ts`, `src/lib/limits.ts` | Whose desk this is, and each visitor's share of the free limit |
 | `src/lib/record.ts` | The record, which can be added to but not changed |
 | `src/lib/figures.ts`, `src/lib/filters.ts` | Every number on Home, Submissions, Decision records, Policy system, Reports and Intelligence, worked out once |
 | `src/lib/path.ts` | One submission followed through the agents, for Intelligence |

@@ -1,5 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import type { Pool } from "pg";
+import { createHash } from "node:crypto";
 
 export type Q = <T = Record<string, any>>(sql: string, params?: unknown[]) => Promise<T[]>;
 type Store = { q: Q; tx: <T>(fn: (q: Q) => Promise<T>) => Promise<T> };
@@ -36,16 +37,36 @@ create table if not exists questions (at timestamptz not null default now(), ask
 create table if not exists sign_in_attempts (at timestamptz not null default now(), key text not null);
 alter table submissions add column if not exists desk int not null default 1;
 alter table runs add column if not exists note text;
+-- A read says it is alive every few seconds. If it goes quiet, the next page to look carries it on.
+alter table runs add column if not exists beat timestamptz;
+alter table runs add column if not exists holder text;
+alter table runs add column if not exists resumed int not null default 0;
+-- Each visitor to a public link has desks of their own. Start over adds one. A desk counts once everything on it is in place.
+create sequence if not exists desk_numbers;
+create table if not exists desks (n int primary key, visitor text not null, origin text not null, ready boolean not null default false, made_at timestamptz not null default now());
+create index if not exists desks_visitor on desks (visitor);
+create index if not exists submissions_desk on submissions (desk);
+create sequence if not exists submission_numbers;
+select setval('submission_numbers', greatest((select last_value from submission_numbers), (select coalesce(max(substring(id from 4)::int), 2040) from submissions)));
+-- What counts towards a visitor's limits.
+create table if not exists uses (at timestamptz not null default now(), kind text not null, visitor text not null, origin text not null);
+create index if not exists uses_at on uses (at);
+alter table questions add column if not exists visitor text;
 create or replace function events_are_append_only() returns trigger as $$ begin raise exception 'The record can be added to but not changed'; end $$ language plpgsql;
 drop trigger if exists events_locked on events;
 create trigger events_locked before update or delete or truncate on events for each statement execute function events_are_append_only();
 `;
 
+/** The tables are set up once for each version of the schema, so a cold start does not lock tables that others are reading. */
+const VERSION = createHash("sha256").update(SCHEMA).digest("hex").slice(0, 16);
+
 async function connect(): Promise<Store> {
-  const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
+  const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
   if (url) {
     const { Pool } = await import("pg");
-    const pool: Pool = new Pool({ connectionString: url, max: 5 });
+    const pool: Pool = new Pool({ connectionString: url, max: 5, connectionTimeoutMillis: 15_000 });
+    // A free database goes to sleep and drops idle connections. The next query opens a new one.
+    pool.on("error", (e) => console.error("A database connection was dropped:", e.message));
     const run = (c: { query: Pool["query"] }): Q => async (sql, params) => (await c.query(sql, params as any[])).rows as any;
     const store: Store = {
       q: run(pool),
@@ -57,7 +78,10 @@ async function connect(): Promise<Store> {
     };
     // The lock stops two cold starts from creating the tables at the same moment.
     const c = await pool.connect();
-    try { await c.query("begin"); await c.query("select pg_advisory_xact_lock(727001)"); await c.query(SCHEMA); await c.query("commit"); }
+    try { await c.query("begin"); await c.query("select pg_advisory_xact_lock(727001)");
+      await c.query("create table if not exists schema_versions (version text primary key, at timestamptz not null default now())");
+      if (!(await c.query("select 1 from schema_versions where version = $1", [VERSION])).rowCount) { await c.query(SCHEMA); await c.query("insert into schema_versions (version) values ($1)", [VERSION]); }
+      await c.query("commit"); }
     catch (e) { await c.query("rollback").catch(() => {}); throw e; } finally { c.release(); }
     return store;
   }

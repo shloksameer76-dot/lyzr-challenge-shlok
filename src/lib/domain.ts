@@ -70,6 +70,8 @@ export type StageInfo = { name: AgentName; model: string; promptHash: string; in
 export type RunResult = {
   /** Set when this is a saved run of the same documents, and not a read made just now. */
   saved?: { readAt: string };
+  /** Set when a person went on without the agents after a change. The guide was applied, but the agents did not look again. */
+  unchecked?: string;
   /** The documents this read covers. A newer document means the file has to be read again. */
   read?: string[];
   /** Files that arrived but have no text in them. While any are open, nothing can be quoted. */

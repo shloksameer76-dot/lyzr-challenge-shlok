@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { type RecordHit, type User } from "../domain";
 import { q } from "../db";
+import { visitor } from "../visitor";
 import { getFigures } from "../desk";
 import { DONE } from "../format";
 import { AnswerError, defineTool, runAgent, waits } from "../gemini";
@@ -93,8 +94,7 @@ export async function intelligenceAgent(question: string, { user, current, befor
   } finally { clearTimeout(timer); }
 }
 export async function logQuestion(user: string, question: string, a: Answer | null) {
-  await q("insert into questions (asked_by, question, answer) values ($1,$2,$3)", [user, question, a && !a.unsure ? JSON.stringify(a) : null]);
+  await q("insert into questions (asked_by, question, answer, visitor) values ($1,$2,$3,$4)", [user, question, a && !a.unsure ? JSON.stringify(a) : null, await visitor()]);
 }
-export async function questionsToday(user: string) { return (await q<{ n: number }>("select count(*)::int as n from questions where asked_by = $1 and at > now() - interval '1 day'", [user]))[0].n; }
 /** How many questions this agent was asked, and how many it answered. */
-export async function questionsSoFar() { return (await q<{ asked: number; answered: number }>("select count(*)::int as asked, count(answer)::int as answered from questions"))[0]; }
+export async function questionsSoFar() { return (await q<{ asked: number; answered: number }>("select count(*)::int as asked, count(answer)::int as answered from questions where $1::text is null or visitor = $1", [await visitor()]))[0]; }
