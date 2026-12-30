@@ -127,6 +127,24 @@ test("code reads the other sprinkler level from the line a finding cites", async
   assert.deepEqual(guide.conflictsIn(all).map((c) => c.facts.map((f) => f.norm)), [["full", "partial"]]);
   assert.equal(sprinklersIn({ title: "Sprinklers", detail: "All good.", sources: ["D1:9"] }, facts, docs).length, 0);
 });
+test("a value cannot be stored as something its own quote does not say", async () => {
+  const { addOther } = await import("../src/lib/agents/verification"), { verifyFact } = await import("../src/lib/documents"), docs = [{ ref: "D3", filename: "schedule_of_values.xlsx", sha256: "", lines: [{ n: 4, text: "2,Covington,Full" }, { n: 5, text: "Covington is partial" }] }];
+  const f = { key: "sprinklers" as const, location: 2, doc: "D3", line: 4, quote: "Full", value: "Full", norm: "full" }, facts = [{ ...f, id: "F1", verified: true }];
+  assert.equal(addOther(facts, [{ ...f, norm: "partial" }], docs).length, 1, "Full stays Full"); assert.equal(addOther(facts, [{ ...f, quote: "Covington", value: "Partial", norm: "partial" }], docs).length, 1, "the words have to say it");
+  assert.equal(verifyFact(docs, { ...f, norm: "partial" }).problem, "The value does not match the quoted words.");
+  const both = addOther(facts, [{ ...f, line: 5, quote: "partial", value: "partial", norm: "partial" }], docs); assert.deepEqual(both.map((x) => x.value), ["Full", "Partial"]);
+  const rule = (x: any[]) => guide.applyGuidelines({ facts: x, losses: [], premiums: [], today: new Date() }).find((c) => c.id === "G-12")!;
+  assert.equal(rule(both).result, "conflict"); const settled = rule([...both, { ...f, id: "P1", doc: "", line: 0, quote: "", value: "Partial", norm: "partial", verified: true, enteredBy: { name: "Maya Ellison", at: "", reason: "The letter is newer" } }]);
+  assert.equal(settled.result, "pass"); assert.match(settled.detail, /^The documents disagreed about sprinklers\. Maya Ellison settled it as Partial\./);
+});
+test("agents write in codes, and the record shows names", async () => {
+  const { inWords } = await import("../src/lib/words"), docs = [["D0", "Broker's email"], ["D2", "schedule_of_values.xlsx"], ["D5", "covington_building_letter.pdf"], ["D6", "Broker's reply"]].map(([ref, filename]) => ({ ref, filename }));
+  const facts = [{ id: "F1", key: "address" as const, location: 2, value: "4 Mill Road, Covington, KY", norm: "", doc: "D2", line: 4, quote: "", verified: true }], say = (t: string) => inWords(t, docs, "Nadia", facts);
+  assert.equal(say("Location 2 is Full (D2) but Partial in document D5, line 3."), "Covington is Full (the building list) but Partial in the Covington building letter, line 3.");
+  assert.equal(say("Referral per rule G-03. D6 confirms it (F12, F14)."), "Referral per our sprinkler protection rule. Nadia’s reply confirms it."); assert.equal(say("Policy P-20417 was cancelled in 2023."), "Policy P-20417 was cancelled in 2023.");
+  const rows = (await import("../src/lib/view")).guideRows({ facts, checks: [{ id: "G-12", title: "Conflicting information", result: "conflict", detail: "Sprinklers at location 2: D2 says Full, D5 says Partial.", sources: [] }] } as any, (r) => r === "D2" ? "the building list" : "the letter");
+  assert.equal(rows[0].text, "Sprinklers at Covington: the building list says Full, the letter says Partial.");
+});
 test("the letter to the broker is set out as a letter", async () => {
   const { asLetter } = await import("../src/lib/agents/triage"), body = (t: string) => asLetter({ subject: "s", body: t }, "Nadia Osei", []).body;
   const good = "Hi Nadia,\n\nThank you. Two things in 2024. We need:\n\n1. The roof year.\n2. Are sprinklers full?\n\nWe look forward to it.\n\nTarnfield Underwriting";

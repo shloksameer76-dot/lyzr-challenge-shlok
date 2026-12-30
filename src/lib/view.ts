@@ -47,7 +47,7 @@ export function whyLine(r: RunResult, twin?: string): string {
   return "Complete, and inside our appetite.";
 }
 const NOUN: Partial<Record<FactKey, string>> = { loss_run_valued: "claims history", prior_cancellation: "whether a policy was cancelled", year_built: "year built", roof_year: "roof year", area_sqft: "floor area", effective_date: "start date", insured_name: "legal name", business_description: "what they do", coverage_requested: "the cover wanted" };
-const noun = (k: FactKey) => NOUN[k] ?? FACTS[k].label.toLowerCase();
+export const noun = (k: FactKey) => NOUN[k] ?? FACTS[k].label.toLowerCase();
 
 export type Gap = { n: number; settle: number; title: string; note: string };
 /** What stands between this file and an underwriter. */
@@ -75,7 +75,7 @@ function gapLine(r: RunResult, replied: boolean, first: string): string {
 
 export type Row = {
   id: string; insured: string; kind: string; broker: string; contact: string; first: string; status: Status; holder: "u1" | "u2" | "u3" | "broker" | null; holderName: string;
-  value: number; limit: boolean; days: number; late: boolean; waited: string; starts: string | null; firstAnswer: number | null;
+  value: number; limit: boolean; days: number; late: boolean; waited: string; starts: string | null; firstAnswer: number | null; answeredAt: string | null;
   /** null once it has been read */
   reading: "running" | "failed" | "waiting" | null; error: string | null; stale: boolean;
   act: Action | null; why: string; line: string; gap: Gap; step: string; tab: "overview" | "emails"; asks: boolean; settle: boolean; replied: boolean; nudged: boolean; reasons: string[];
@@ -90,7 +90,7 @@ export function toRow(s: ListRow, all: ListRow[], now = new Date()): Row {
   const u = urgency(s, now), reasons = [...(u.rivals ? [WHY.rivals] : []), ...(u.starts !== undefined && u.starts <= 30 ? [WHY.starts(u.starts)] : [])];
   return {
     id: s.id, insured: s.insured || "Name not read yet", kind: kindOf(s), broker: s.broker, contact: s.contact, first, status: s.status, holder: h === "broker" ? "broker" : ((h?.id as "u1") ?? null), holderName: h === "broker" ? s.contact : (h?.name ?? ""),
-    value, limit: value > LIMITS.underwriterTiv, days, late, waited: span(days), starts: s.effective_date, firstAnswer: s.first_response_at ? workingDays(new Date(s.received_at), new Date(s.first_response_at)) : null,
+    value, limit: value > LIMITS.underwriterTiv, days, late, waited: span(days), starts: s.effective_date, firstAnswer: s.first_response_at ? workingDays(new Date(s.received_at), new Date(s.first_response_at)) : null, answeredAt: s.first_response_at ? new Date(s.first_response_at).toISOString() : null,
     reading, error: s.run_error, stale: !!s.stale, act: done ? (rec?.action ?? null) : null, why: r && done ? whyLine(r, twin) : "", line: r && done ? gapLine(r, replied, first) : reading === "failed" ? `The agents stopped. ${s.run_error ?? ""}` : "The agents are reading it.",
     gap, settle, asks, replied, nudged: s.nudged, reasons, tab: asks ? "emails" : "overview", step: reading === "failed" ? "Try again" : reading ? "Open" : s.stale ? "Check again" : asks ? `Ask ${s.contact}` : settle ? "Settle the answer" : "Pass on", docs: s.docs,
     decided: d && isClosed(s.status) ? { act: d.decision, suggested: d.recommended, by: d.by, reason: d.reason, at: d.at, differs: d.differs, read: s.read_by_compliance, on: dayName(d.at, now), earlier: s.sample === "earlier" } : null,
@@ -110,7 +110,7 @@ export type GuideRow = { id: string; title: string; result: Check["result"]; tex
 export function guideRows(r: RunResult, docName: (ref: string) => string): GuideRow[] {
   const by = new Map<string, Check[]>();
   for (const c of r.checks) by.set(c.id, [...(by.get(c.id) ?? []), c]);
-  const places = (t: string) => t.replace(/\b(at )?location (\d+)\b/gi, (_, a, n) => `${a ?? ""}${placeName(r.facts, Number(n))}`).replace(/: (D\d+) says/g, ", the $1 says").replace(/\bD\d+\b/g, (d) => docName(d).toLowerCase());
+  const places = (t: string) => t.replace(/\b(at )?location (\d+)\b/gi, (_, a, n) => `${a ?? ""}${placeName(r.facts, Number(n))}`).replace(/\bD\d+\b/g, docName);
   return [...by].map(([id, cs]) => {
     const worst = cs.reduce((a, b) => (RANK.indexOf(b.result) > RANK.indexOf(a.result) ? b : a)), bad = cs.filter((c) => c.result !== "pass");
     const all = { "G-03": "Every building meets the sprinkler rule.", "G-04": `Every roof is under ${LIMITS.roofAge} years old.`, "G-05": "Every site is low flood risk." }[id];

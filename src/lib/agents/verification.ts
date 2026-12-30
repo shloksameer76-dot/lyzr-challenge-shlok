@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { FACTS, FACT_KEYS, type Doc, type Fact, type Finding, type Note, type RecordHit } from "../domain";
-import { renderDocs, verifyFact } from "../documents";
+import { renderDocs, sprinklerIn, verifyFact } from "../documents";
 import { runAgent, type OnTool } from "../gemini";
 import { recordTools } from "../tools/records";
 import { GUIDELINES, conflictsIn, guideFor, missingFacts } from "../guidelines";
@@ -71,7 +71,9 @@ export function addOther(facts: Fact[], other: { key: Fact["key"]; location: num
   const more: Omit<Fact, "id">[] = [];
   for (const o of other) {
     const f = verifyFact(docs, { ...o, location: FACTS[o.key].perLocation ? Math.max(1, o.location) : 0 }), beside = [...facts, ...more].filter((x) => x.key === f.key && x.location === f.location);
-    if (FACTS[f.key].type === "text" || !f.verified || beside.some((x) => x.doc === f.doc && x.norm === f.norm)) continue;
+    if (FACTS[f.key].type === "text" || !f.verified || beside.some((x) => x.doc === f.doc && (x.norm === f.norm || x.line === f.line))) continue;
+    // Sprinklers have to be read from the words themselves, since they decide the most.
+    if (f.key === "sprinklers" && !sprinklerIn(f.quote)) continue;
     if (f.location && !facts.some((x) => x.location === f.location)) continue;
     more.push(f);
   }

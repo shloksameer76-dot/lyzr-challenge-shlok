@@ -78,7 +78,9 @@ The tests use a stand-in for Gemini, so they need no key.
 | `src/lib/guidelines.ts` | Tarnfield's appetite rules, applied by code |
 | `src/lib/submissions.ts` | Everything a person can do, with its permission checks |
 | `src/lib/record.ts` | The record, which can be added to but not changed |
-| `src/lib/copy.ts`, `src/lib/view.ts` | The words people read |
+| `src/lib/figures.ts`, `src/lib/filters.ts` | Every number on Home, Submissions, Decision records, Reports and Intelligence, worked out once |
+| `src/lib/path.ts` | One submission followed through the agents, for Intelligence |
+| `src/lib/copy.ts`, `src/lib/view.ts`, `src/lib/words.ts` | The words people read |
 | `src/components/`, `src/app/` | The screens |
 | `src/standins/` | Stand-ins for the policy system and hazard service |
 | `src/lib/sample-agents/` | Written sample results for when there is no key |

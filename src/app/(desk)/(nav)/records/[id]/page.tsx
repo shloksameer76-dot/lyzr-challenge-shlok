@@ -11,6 +11,7 @@ import { DONE, cap, dollars, suggests } from "@/lib/format";
 import { when } from "@/lib/priority";
 import { longDate, placeName } from "@/lib/schedule";
 import { EARLIER_SAMPLE, getDocs, getRecord, getSubmission } from "@/lib/submissions";
+import { docWords } from "@/lib/words";
 import { guideRows, tabName } from "@/lib/view";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) { return { title: `Record, ${(await getSubmission((await params).id))?.insured ?? ""}` }; }
@@ -34,7 +35,7 @@ export default async function Record({ params }: { params: Promise<{ id: string 
     {changed.length > 0 && <section><h2>Changed by a person</h2>{changed.map((e) => <Kv key={e.idx} k={cap(what(e)).replace(/\d{4}-\d\d-\d\d$/, longDate)}><b>{e.p.after ? longDate(String(e.p.after)) : "Taken back"}</b>{e.p.before ? `, was ${longDate(String(e.p.before))}` : ", was missing"}. {e.type === "detail_undone" ? "Taken back" : "Changed"} by {e.actor}, {when(e.at)}.{e.p.reason && ` “${e.p.reason}”`}</Kv>)}</section>}
     {r ? <><section><h2>Information used</h2>{FACT_KEYS.flatMap((k) => r.facts.filter((f) => f.key === k)).map((f) => <Kv key={f.id} k={FACTS[f.key].label + (f.location ? `, ${placeName(r.facts, f.location)}` : "")}>{FACTS[f.key].type === "money" && f.norm ? dollars(Number(f.norm)) : longDate(f.value)} {f.enteredBy ? <span className="mut sm" style={{ marginLeft: 8 }}>Entered by {f.enteredBy.name}</span> : src(f)}</Kv>)}
         {r.losses.map((l) => <Kv key={l.id} k={`Claim, ${longDate(l.date)}`}>{l.description}, {dollars(l.incurred)} {src(l)}</Kv>)}</section>
-      <section><h2>Appetite checks</h2>{guideRows(r, name).map((g) => <Kv key={g.id} k={g.title}><span className={`tag ${CHECK[g.result].tone}`}>{CHECK[g.result].word}</span> {g.text}</Kv>)}<p className="mut sm" style={{ paddingTop: 10 }}>Checked against version {r.guidelineVersion} of the guide.</p></section>
+      <section><h2>Appetite checks</h2>{guideRows(r, (ref) => docWords(docs, ref, first)).map((g) => <Kv key={g.id} k={g.title}><span className={`tag ${CHECK[g.result].tone}`}>{CHECK[g.result].word}</span> {g.text}</Kv>)}<p className="mut sm" style={{ paddingTop: 10 }}>Checked against version {r.guidelineVersion} of the guide.</p></section>
       <section><h2>Documents</h2>{docs.map((x) => <Kv key={x.id} k={name(x.ref)}><a className="src" href={`/api/documents/${x.id}`}>{x.filename}</a><br /><span className="hash">Fingerprint {x.sha256}</span></Kv>)}</section></>
       : <p className="mut" style={{ marginTop: 28 }}>This is one of five short sample records from earlier in the week, so it has no documents behind it. Decide one of the open submissions to see a full record.</p>}
     <section><h2>Everything that happened</h2>{log.map((e) => <div className="tm" key={e.idx}><span className="mut sm">{when(e.at)}</span><span><b>{e.role === "system" ? "CaseReady" : e.actor}</b><br />{e.summary}{e.p.reason && <><br /><span className="mut">“{e.p.reason}”</span></>}{e.p.run && <><br /><span className="mut sm">{e.p.run.model}, instructions {e.p.run.promptHash}</span></>}</span></div>)}

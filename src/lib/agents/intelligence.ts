@@ -17,9 +17,11 @@ You are the Intelligence Agent. Answer a question from a member of the underwrit
 - Do not make or predict a decision. If asked what to decide, set out what the file shows and say the decision belongs to the underwriter.
 - If the question has nothing to do with submissions, underwriting or these records, say that you can only help with those.`;
 const Output = z.object({ answer: z.string(), sources: z.array(z.string()) });
-export type Answer = { answer: string; sources: { ref: string; label: string; href: string }[] };
+export type Answer = { answer: string; sources: { ref: string; label: string; href: string }[]; model: string; secs: number };
+export type Before = { question: string; answer: string };
 
-export async function intelligenceAgent(question: string, current?: string): Promise<Answer> {
+export async function intelligenceAgent(question: string, current?: string, before?: Before): Promise<Answer> {
+  const t0 = Date.now();
   const records = new Map<string, RecordHit>(), seen = new Map<string, string>();
   const tools = [
     ...recordTools(records),
@@ -42,15 +44,17 @@ export async function intelligenceAgent(question: string, current?: string): Pro
       return (await getRecord(i.id)).events.filter((e) => e.type !== "looked_up").map((e) => { const p = JSON.parse(e.payload); return { at: e.at, who: `${e.actor}, ${e.role}`, what: e.summary, reason: p.reason }; });
     }),
   ];
-  const r = await runAgent({ system: INTELLIGENCE_PROMPT, user: `${current ? `The person has submission ${current} open.\n` : ""}Question: ${question}`, output: Output, tools });
+  const r = await runAgent({ system: INTELLIGENCE_PROMPT, user: `${current ? `The person has submission ${current} open.\n` : ""}${before ? `Just before this they asked: ${before.question}\nYou answered: ${before.answer}\n` : ""}Question: ${question}`, output: Output, tools });
   const sources = [...new Set(r.data.sources)].flatMap((ref) => {
     if (seen.has(ref)) return [{ ref, label: seen.get(ref)!, href: `/submissions/${ref}` }];
     const h = records.get(ref);
     return h ? [{ ref, label: h.title, href: h.kind === "guideline" ? `/guide#${ref}` : "/guide" }] : [];
   });
-  return { answer: r.data.answer, sources };
+  return { answer: r.data.answer, sources, model: r.model, secs: (Date.now() - t0) / 1000 };
 }
 export async function logQuestion(user: string, question: string, a: Answer | null) {
   await q("insert into questions (asked_by, question, answer) values ($1,$2,$3)", [user, question, a && JSON.stringify(a)]);
 }
 export async function questionsToday(user: string) { return (await q<{ n: number }>("select count(*)::int as n from questions where asked_by = $1 and at > now() - interval '1 day'", [user]))[0].n; }
+/** How many questions this agent was asked, and how many it answered. */
+export async function questionsSoFar() { return (await q<{ asked: number; answered: number }>("select count(*)::int as asked, count(answer)::int as answered from questions"))[0]; }

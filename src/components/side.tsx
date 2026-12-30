@@ -10,8 +10,8 @@ export function Side({ name, title, open, mine, compliance }: { name: string; ti
   const big = (href: string, i: IconName, t: string, on = href === "/" ? path === "/" : path.startsWith(href)) => <Link href={href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}><Ic n={i} s={14} />{t}</Link>;
   const sub = (key: string, t: string, n?: number) => { const on = path === "/submissions" && show === key; return <Link href={key ? `/submissions?show=${key}` : "/submissions"} className={`sub ${on ? "on" : ""}`} aria-current={on ? "page" : undefined}>{t}{n !== undefined && <span className="n">{n}</span>}</Link>; };
   return <aside className="side"><Link href="/" className="brand" style={{ color: "var(--ink)", height: "auto", padding: "4px 8px 14px" }}><Mark />CaseReady</Link><div className="co">Tarnfield Commercial</div>
-    <SearchButton />{big("/", "house", "Home")}{big("/inbox", "mail", "Shared inbox")}<hr />
+    <SearchButton />{big("/", "house", "Home")}{big("/intelligence", "workflow", "Intelligence")}{big("/inbox", "mail", "Shared inbox")}<hr />
     <div className="grp"><Link href="/submissions"><Ic n="inbox" s={14} />Submissions</Link>{sub("", "All open", open)}{sub("mine", compliance ? "To read" : "Needs you", mine)}{sub("decided", "Decided")}</div><hr />
-    {big("/records", "scroll-text", "Decision records")}{big("/guide", "book-open", "Appetite guide")}
+    {big("/records", "scroll-text", "Decision records")}{big("/reports", "chart-column", "Reports")}{big("/guide", "book-open", "Appetite guide")}
     <div className="me"><Av name={name} /><span>{name}<br /><span className="mut sm">{title}</span></span></div></aside>;
 }

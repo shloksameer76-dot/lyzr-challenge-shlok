@@ -1,0 +1,43 @@
+/** The agents work with short codes: D2 for a document, G-03 for a rule, location 3 for a building. People read names, and so does the record. */
+import type { Fact, Finding, Recommendation, RunResult } from "./domain";
+import { cap, tabName } from "./format";
+import { GUIDELINES } from "./guidelines";
+import { placeName } from "./schedule";
+
+type Names = { ref: string; filename: string }[];
+const COMMON = /^(building letter|covering|site|company|loss|fire|roof|survey|broker|engineering|description|history|property|risk|statement|photo|letter|claims|application|GL)/i;
+/** "the building list", "the application", "Nadia’s reply". */
+export function docWords(docs: Names, ref: string, first: string) {
+  const file = docs.find((d) => d.ref === ref)?.filename;
+  if (!file) return "a document";
+  const t = tabName(file, first, true);
+  if (t === "Buildings") return "the building list";
+  if (t === "Claims" || t === "Property claims" || t === "GL claims") return `the ${t === "Claims" ? "claims" : t.replace(/^P/, "p")} history`;
+  if (t === "Email") return "the broker’s email";
+  if (file === "Broker's reply") return t;
+  return `the ${COMMON.test(t) && !/^GL/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t}`;
+}
+const rule = (id: string) => { const g = GUIDELINES.find((x) => x.id === id); return g ? `our ${g.title.toLowerCase()} rule` : id; };
+
+export function inWords(text: string, docs: Names, first: string, facts: Fact[]): string {
+  if (!text) return text;
+  const start = (at: number, all: string, t: string) => (at === 0 || /[.!?:]\s+$|\n$/.test(all.slice(0, at)) ? cap(t) : t);
+  return text
+    // Lists of ids in brackets add nothing, because the sources stand beside the text.
+    .replace(/\s*[([](?:sources?:?\s*)?(?:[FLNXKR]\d+(?:\s*(?:,|and|&)\s*)?)+[)\]]/g, "")
+    .replace(/\b(rule|guideline|guide|check|line of) (?=G-\d\d\b)/gi, "")
+    .replace(/\bG-\d\d\b/g, (id, at, all) => start(at, all, rule(id)))
+    .replace(/\b(document|doc\.?|file) (?=D\d+\b)/gi, "")
+    .replace(/\bD(\d+)(?:\s*(?::|,?\s*line)\s*(\d+))?\b/g, (_, n, line, at, all) => start(at, all, docWords(docs, `D${n}`, first)) + (line ? `, line ${line}` : ""))
+    .replace(/\blocations? (\d+)\b/gi, (_, n, at, all) => { const p = placeName(facts, Number(n)); return p.startsWith("location ") ? start(at, all, p) : p; });
+}
+
+/** Every sentence an agent wrote in one result, in words a person knows. */
+export function plainResult<T extends Partial<RunResult>>(r: T, docs: Names, first: string, facts: Fact[]): T {
+  const w = (t: string) => inWords(t, docs, first, facts), finding = (f: Finding): Finding => ({ ...f, title: w(f.title), detail: w(f.detail) });
+  return { ...r,
+    ...(r.findings && { findings: r.findings.map(finding) }),
+    ...(r.risk && { risk: { summary: w(r.risk.summary), factors: r.risk.factors.map((f) => ({ ...f, title: w(f.title), detail: w(f.detail) })) } }),
+    ...(r.recommendation && { recommendation: plainRec(r.recommendation, w) }) };
+}
+const plainRec = (x: Recommendation, w: (t: string) => string): Recommendation => ({ ...x, headline: w(x.headline), summary: w(x.summary), reasons: x.reasons.map((y) => ({ ...y, text: w(y.text) })), counterpoints: x.counterpoints.map((y) => ({ ...y, text: w(y.text) })), questions: x.questions.map((y) => ({ ...y, question: w(y.question), why: w(y.why) })), conditions: x.conditions.map(w), broker_email: { subject: w(x.broker_email.subject), body: w(x.broker_email.body) } });

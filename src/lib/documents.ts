@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import type { Cite, Doc, DocLine, Fact, FactKey } from "./domain";
 import { FACTS } from "./domain";
+import { cap } from "./format";
 
 export const sha256 = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
 export const MAX_FILE_BYTES = 4_000_000;
@@ -53,6 +54,14 @@ export function cleanNorm(key: FactKey, norm: string): string {
     default: return v;
   }
 }
+/** What the quoted words themselves say about sprinklers. Undefined when they do not say, or say two things. */
+export function sprinklerIn(text: string): "full" | "partial" | "none" | undefined {
+  const t = text.toLowerCase(), said = new Set<"full" | "partial" | "none">();
+  if (/\bpart(ial(ly)?|ly)?\b/.test(t)) said.add("partial");
+  if (/\b(unsprinklered|not sprinklered|no (automatic )?(fire )?sprinklers?|none|without sprinklers?|no)\b/.test(t)) said.add("none");
+  if (/\b(fully?|100%|throughout)\b/.test(t) && !/\bnot (yet )?(fully?|100%|throughout)/.test(t)) said.add("full");
+  return said.size === 1 ? [...said][0] : undefined;
+}
 const digits = (s: string) => s.replace(/[^\d]/g, "");
 /** The agent's quote must really be in the document, and for numbers the quote must contain the number. */
 export function verifyFact(docs: Doc[], f: Omit<Fact, "id" | "verified">): Omit<Fact, "id"> {
@@ -63,7 +72,12 @@ export function verifyFact(docs: Doc[], f: Omit<Fact, "id" | "verified">): Omit<
   if (!line) problem = "The quoted words were not found in the document.";
   else if (type !== "text" && !norm) problem = "The value could not be read in the expected format.";
   else if ((type === "number" || type === "money") && !digits(f.quote).includes(digits(norm))) problem = "The number is not in the quoted words.";
-  return { ...f, norm, line: line || f.line, verified: !problem, problem };
+  // The form a value is given in is a claim too. "Full" in the document can never be stored as partial.
+  const level = type === "sprinkler" ? sprinklerIn(f.quote) : undefined;
+  // "No sprinklers in the paper store" can mean partial for the building, so a longer sentence with "no" in it is left to the reader.
+  const says = type === "sprinkler" ? (level === "none" && f.quote.trim().split(/\s+/).length > 3 ? undefined : level) : type === "yesno" ? /^(yes|no)\.?$/i.exec(f.quote.trim())?.[1].toLowerCase() : type === "zone" ? /^(?:zone\s+)?([A-Z]{1,2}\d{0,2})$/i.exec(f.quote.trim())?.[1].toUpperCase() : type === "date" ? /^\d{4}-\d{2}-\d{2}$/.exec(f.quote.trim())?.[0] : undefined;
+  if (!problem && says && says !== norm) problem = "The value does not match the quoted words.";
+  return { ...f, ...(type === "sprinkler" && /^(full|partial|none)$/i.test(f.value.trim()) ? { value: cap(f.value.trim().toLowerCase()) } : {}), norm, line: line || f.line, verified: !problem, problem };
 }
 export function verifyAmount(docs: Doc[], c: Cite, amount: number) {
   const line = findQuote(docs.find((d) => d.ref === c.doc), c);

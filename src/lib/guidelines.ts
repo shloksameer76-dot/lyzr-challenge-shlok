@@ -147,7 +147,11 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
     const ok = dust?.norm === "yes" && booth?.norm !== "no";
     add("G-11", ok ? "pass" : "refer", ok ? "Dust collection is in place and no unenclosed spraying is described." : "Dust collection or an enclosed spray booth is not confirmed.", [occupancy, dust, booth]);
   }
-  if (conflicts.length) add("G-12", "conflict", conflicts.map((c) => `${FACTS[c.key].label}${c.location ? at(c.location) : ""}: ${c.facts.map((f) => `${f.doc} says ${f.norm}`).join(", ")}.`).join(" "), conflicts.flatMap((c) => c.facts));
+  // What a person settled is said as it was: the documents disagreed, and someone chose.
+  const settled = conflictsIn(facts.filter((f) => !f.enteredBy)).flatMap((c) => { const by = facts.find((f) => f.enteredBy && f.key === c.key && f.location === c.location); return by ? [{ ...c, by }] : []; });
+  const told = settled.map((c) => `The documents disagreed about ${FACTS[c.key].label.toLowerCase()}${c.location ? at(c.location) : ""}. ${c.by.enteredBy!.name} settled it as ${c.by.value}.`).join(" ");
+  if (conflicts.length) add("G-12", "conflict", `${conflicts.map((c) => `${FACTS[c.key].label}${c.location ? at(c.location) : ""}: ${c.facts.map((f) => `${f.doc} says ${f.value}`).join(", ")}.`).join(" ")}${told ? ` ${told}` : ""}`, conflicts.flatMap((c) => c.facts));
+  else if (settled.length) add("G-12", "pass", `${told} They agree on every other fact that can be compared.`, settled.flatMap((c) => c.facts));
   else add("G-12", "pass", "The documents agree with each other on every fact that can be compared.");
   return checks;
 }

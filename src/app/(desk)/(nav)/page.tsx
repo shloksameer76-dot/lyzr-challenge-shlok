@@ -7,8 +7,9 @@ import { Ai, Ic } from "@/components/icons";
 import { Seen } from "@/components/seen";
 import { requireUser } from "@/lib/auth";
 import { q } from "@/lib/db";
-import { INGRID, MAYA, ROB, agentWork, getDesk, time } from "@/lib/desk";
+import { INGRID, MAYA, ROB, getDesk, getFigures, time } from "@/lib/desk";
 import type { User } from "@/lib/domain";
+import { total as sum } from "@/lib/figures";
 import { getRecord } from "@/lib/submissions";
 import { DONE, cap, count, list, money, monthDay, needs, suggests, word, type Row } from "@/lib/view";
 
@@ -16,26 +17,23 @@ export const metadata = { title: "Home" };
 type Card = [label: string, title: string, text: string, href: string];
 type Line = [name: string, value: string, href: string, hot?: boolean];
 type Ev = { id: string; insured: string; at: string; actor: string; type: string; decision: string | null; reason: string | null };
-const href = (r: Row) => `/submissions/${r.id}`, short = (r: Row) => r.insured.split(" ")[0], sum = (rows: Row[]) => rows.reduce((n, r) => n + r.value, 0);
+const href = (r: Row) => `/submissions/${r.id}`, short = (r: Row) => r.insured.split(" ")[0];
 const greeting = () => { const h = Number(new Date().toLocaleString("en-US", { hour: "numeric", hour12: false, timeZone: "America/New_York" })) % 24; return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; };
 
 export default async function Home() {
-  const user = await requireUser(), { subs, rows, open, decided, now } = await getDesk(), mine = needs(user, rows), top = mine[0], n = mine.length, first = user.name.split(" ")[0];
+  const user = await requireUser(), { subs, rows, now } = await getDesk(), F = await getFigures(), { open, week, late, work, average, held } = F, mine = needs(user, rows), top = mine[0], n = mine.length, first = user.name.split(" ")[0];
   const key = `seen_${user.id}`, left = Number((await cookies()).get(key)?.value) || Date.now() - 86_400_000;
   const ids = subs.map((s) => s.id);
   const events = await q<Ev>(`select e.submission_id as id, s.insured, e.at, e.actor, e.type, case when e.type = 'decided' then e.payload::jsonb->>'decision' end as decision, case when e.type = 'decided' then e.payload::jsonb->>'reason' end as reason
     from events e join submissions s on s.id = e.submission_id where e.submission_id = any($1) and e.type in ('passed_on','decided','reply_added','reminded','broker_asked') and e.at > $2 order by e.at desc`, [ids, new Date(left).toISOString()]);
   const news = events.filter((e) => e.actor !== user.name), find = (id: string) => rows.find((r) => r.id === id)!;
-  const week = decided.filter((d) => now.getTime() - Date.parse(d.decided.at) < 7 * 86_400_000), late = open.filter((r) => r.late), work = agentWork(subs);
-  const answers = rows.filter((r) => r.firstAnswer !== null).map((r) => r.firstAnswer!), average = answers.length ? answers.reduce((a, b) => a + b, 0) / answers.length : null;
-  const held = (id: string) => open.filter((r) => r.holder === id), line = (r: Row): Line => [r.insured, r.reading === "running" || r.reading === "waiting" ? "Being read" : r.waited, href(r), r.late], sent = held("broker").map((r): Line => [r.insured, "Email sent", href(r)]);
+  const line = (r: Row): Line => [r.insured, r.reading === "running" || r.reading === "waiting" ? "Being read" : r.waited, href(r), r.late], sent = held("broker").map((r): Line => [r.insured, "Email sent", href(r)]);
   const cover = [...open].filter((r) => r.starts && Date.parse(r.starts) - now.getTime() < 31 * 86_400_000).sort((a, b) => a.starts!.localeCompare(b.starts!)).map((r): Line => [r.insured, monthDay(r.starts!), href(r)]);
 
   /* What changed, from the record, and what the agents did, from their runs. */
   const people = change(user, news, find);
   // Counted from the stored results: gaps and disagreements in the documents, and the points the agents raised.
-  const caughtIn = (set: Row[]) => set.map((r) => ({ r, n: r.gap.n + (subs.find((s) => s.id === r.id)?.result?.findings.filter((f) => f.severity !== "info").length ?? 0) })).filter((x) => x.n).sort((a, b) => b.n - a.n);
-  const caughtCard = (set: Row[], go: string): Card | null => { const c = caughtIn(set), all = c.reduce((a, x) => a + x.n, 0); return c.length ? ["Caught", `${count(all, "thing")} to look at`, c.length === 1 ? `In ${c[0].r.insured}` : `In ${count(c.length, "submission")}, most in ${short(c[0].r)}`, c.length === 1 ? href(c[0].r) : go] : null; };
+  const caughtCard = (set: Row[], go: string): Card | null => { const c = F.points(set), all = c.reduce((a, x) => a + x.n, 0); return c.length ? ["Caught", `${count(all, "thing")} to look at`, c.length === 1 ? `In ${c[0].r.insured}` : `In ${count(c.length, "submission")}, most in ${short(c[0].r)}`, c.length === 1 ? href(c[0].r) : go] : null; };
   const readCard: Card | null = work.done.length ? ["Read", count(work.done.length, "submission"), `${count(work.documents, "document")}${work.average ? `, about ${time(work.average)} each` : ". Prepared, not a live read"}`, "/submissions"] : null;
   const mails = open.filter((r) => r.asks), asked = events.filter((e) => e.type === "broker_asked");
   const mailCard: Card = ["Ready to approve", mails.length ? `${count(mails.length, "email")} to brokers` : "No emails", mails.length ? "Nothing is sent until you approve it" : "You have checked them all", "/submissions?show=emails"];
@@ -45,7 +43,7 @@ export default async function Home() {
     compliance: [readCard && [...readCard.slice(0, 2), "Every value links to its source", readCard[3]] as Card, ["Suggested", count(open.filter((r) => r.holder === ROB.id || r.holder === INGRID.id).length, "next step"), "An underwriter decides each one", "/submissions?show=uw"], asked.length ? ["Sent by a person", count(asked.length, "email"), "Approved before it was sent", "/inbox"] : ["Sent", "Nothing", `${count(mails.length, "email")} ${mails.length === 1 ? "waits" : "wait"} for approval`, "/submissions?show=emails"]],
   }[user.role] as (Card | null)[]).filter((c): c is Card => !!c).slice(0, 3);
 
-  const total: [string | number, string, string, boolean?][] = [[open.length, "Open", "/submissions"], [money(sum(open)), "Insured value", "/submissions"], [money(sum(late)), "Waiting over a day", "/submissions?show=over", late.length > 0], [week.length, "Decided this week", "/submissions?show=decided"]];
+  const total: [string | number, string, string, boolean?][] = [[open.length, "Open", "/submissions"], [money(sum(open)), "Insured value", "/submissions"], [money(sum(late)), "Waiting over a day", "/submissions?show=over", late.length > 0], [week.length, "Decided this week", "/submissions?show=week"]];
   /** Says why the first one comes first, in the terms the order is worked out from. */
   const start = (r: Row) => <>Start with {r.insured}. {r.reading === "failed" ? "The agents could not finish reading it" : <>{r.broker} has waited {r.waited}{r.reasons.length ? `${r.reasons.length > 1 ? "," : " and"} ${list(r.reasons)}` : ""}</>}.</>;
   let h = "", day: React.ReactNode = "", btn: [string, string] | null = null, nums = total, body: React.ReactNode = null, groups: [string, Line[]][] = [];
@@ -74,18 +72,18 @@ export default async function Home() {
     groups = [["By person", [person(MAYA), person(ROB)]], ["Cover starting soon", cover.slice(0, 3)]];
   }
   if (user.role === "compliance") {
-    const against = week.filter((d) => d.decided.differs), broken = (await Promise.all(ids.map(async (id) => (await getRecord(id)).check.ok))).filter((ok) => !ok).length, t = top?.decided;
+    const { against } = F, broken = (await Promise.all(ids.map(async (id) => (await getRecord(id)).check.ok))).filter((ok) => !ok).length, t = top?.decided;
     h = n ? `${word(n)} ${n === 1 ? "record" : "records"} to read.` : "You’ve read everything."; day = t ? <>Start with {top.insured}. {t.by.split(" ")[0]} {DONE[t.act].toLowerCase()} it{t.differs ? <> when the agents suggested {({ quote: "quoting", decline: "declining", refer: "referring it", ask_broker: "asking the broker first" })[t.suggested]}</> : ""}.</> : "New decisions appear here as they are made."; btn = n ? ["Read the record", `/records/${top.id}`] : null;
-    nums = [[week.length, "Decided this week", "/submissions?show=decided"], [against.length, "Went against the agents", "/submissions?show=against", against.length > 0], [week.filter((d) => !d.decided.reason).length, "Missing a reason", "/submissions?show=noreason"], [broken, "Changed after signing", "/submissions?show=changed", broken > 0]];
+    nums = [[week.length, "Decided this week", "/submissions?show=week"], [against.length, "Went against the agents", "/submissions?show=againstweek", against.length > 0], [F.decided.filter((d) => !d.decided.reason).length, "Missing a reason", "/submissions?show=noreason"], [broken, "Changed after signing", "/submissions?show=changed", broken > 0]];
     body = mine.map((r) => <div className="it" key={r.id}><div><Link className="nm" href={`/records/${r.id}`}>{r.insured}</Link> <span className="mut" style={{ marginLeft: 6 }}>{money(r.value)}, {DONE[r.decided!.act].toLowerCase()} {r.decided!.on}</span><p><Ai />Suggested: {suggests(r.decided!.suggested)}. {r.decided!.by.split(" ")[0]} wrote: “{r.decided!.reason}”</p></div><Link className="btn" href={`/records/${r.id}`}>Read the record</Link></div>);
     groups = [[`With ${ROB.name}`, held(ROB.id).map(line)], [`With ${INGRID.name}`, held(INGRID.id).map(line)]];
   }
-  const against = week.filter((d) => d.decided.differs).length, others = groups.filter((g) => g[1].length);
+  const others = groups.filter((g) => g[1].length);
   return <main className="home" id="main"><Seen name={key} /><div className="top"><div className="in"><h1>{greeting()}, {first}. {h}</h1><p className="day"><span>{day}</span>{btn && <Link className="btn k" href={btn[1]}>{btn[0]}</Link>}</p>{user.role === "assistant" && <DropBar />}</div></div>
     <div className="in"><nav className="nums" aria-label="At a glance">{nums.map((x) => <Link key={x[1]} href={x[2]} className={x[3] ? "hot" : ""}><b>{x[0]}</b><span>{x[1]}</span></Link>)}</nav>
       {cards.length > 0 && <section className="ag"><div className="hh"><h2><Ai />Since you last looked</h2><span className="mut sm">{work.live ? "Counted from the agents’ own runs" : "Sample results. No live reads yet."}</span></div><div className="cards">{cards.map((c, i) => <Link key={c[0] + c[1]} href={c[3]} style={{ "--g": ["#fbe3da", "#d3e1f3", "#f8e2cd"][i] } as React.CSSProperties}><span><small>{c[0]}</small><b>{c[1]}</b></span><span>{cap(c[2])}<Ic n="arrow-right" s={14} /></span></Link>)}</div></section>}
       <div className="cols"><div><div className="hh rule"><h2>Needs you</h2></div>{n || user.role === "senior" ? body : <p className="empty">Nothing right now.</p>}</div>
-        <aside>{user.role === "compliance" ? <AgreeChart ok={week.length - against} against={against} now={now} /> : <WaitChart average={average} now={now} />}
+        <aside>{user.role === "compliance" ? <AgreeChart ok={F.matched.length} against={F.against.length} now={now} /> : <WaitChart average={average} now={now} />}
           <section className="soon"><h2 className="rule">Waiting on others</h2>{others.map(([g, lines]) => <div key={g}><h3>{g}</h3>{lines.map((l) => <Link key={l[0] + l[2]} href={l[2]}>{l[0]}<span className={l[3] ? "red" : "mut"}>{l[1]}</span></Link>)}</div>)}{!others.length && <p className="empty">Nobody is holding anything.</p>}</section></aside></div></div></main>;
 }
 

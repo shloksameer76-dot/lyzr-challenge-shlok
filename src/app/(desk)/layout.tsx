@@ -25,6 +25,6 @@ export default async function Layout({ children }: { children: React.ReactNode }
       {USERS.map((u) => <form key={u.id} action={switchAction.bind(null, u.id, "/")}><button className={`p ${u.id === user.id ? "on" : ""}`}>{u.name.split(" ")[0]}</button></form>)}<StartOver />
       <form action={switchAction.bind(null, next[0], next[1])}><button className="nx">Next: {next[2]}<Ic n="arrow-right" s={13} /></button></form></nav>
     {children}
-    <Desk next={unread} active={subs.some((s) => s.run_status === "running")} replies={subs.filter((s) => s.status === "broker" && !s.replied_at && hasReply(s)).map((s) => ({ id: s.id, from: s.contact }))} brokers={policySystemData.brokers.map((b) => b.name)} rows={found} />
+    <Desk who={user.id} next={unread} active={subs.some((s) => s.run_status === "running")} replies={subs.filter((s) => s.status === "broker" && !s.replied_at && hasReply(s)).map((s) => ({ id: s.id, from: s.contact }))} brokers={policySystemData.brokers.map((b) => b.name)} rows={found} />
   </div>;
 }

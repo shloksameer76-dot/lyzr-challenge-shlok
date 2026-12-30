@@ -10,14 +10,15 @@ export const count = (n: number, one: string, many = one + "s") => `${n} ${n ===
 export const list = (a: string[]) => (a.length < 2 ? (a[0] ?? "") : `${a.slice(0, -1).join(", ")} and ${a.at(-1)}`);
 /** Working days in words: "5 hours", "1 day", "3 days". */
 export const span = (d: number) => (d < 1 / 24 ? "less than an hour" : d < 1.95 ? count(Math.round(d * 24), "hour") : count(Math.round(d), "day"));
+export const time = (s: number) => (s < 90 ? count(Math.max(1, Math.round(s)), "second") : `${(s / 60).toFixed(1)} minutes`);
 export const monthDay = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
 export const suggests = (a: Action | null, first = "the broker") => (a ? { quote: "quote", decline: "decline", refer: "refer", ask_broker: `ask ${first}` }[a] : "nothing yet");
 
 /* The names of documents and places on the open file */
 const TAB: [RegExp, string][] = [[/^(statement_of_values|locations_and_values|schedule_of_(values|locations)|sov)\b/i, "Buildings"], [/^(loss_run|claims_history|loss_runs|losses)\.?$/i, "Claims"], [/^loss_run_property/i, "Property claims"], [/^loss_run_gl/i, "GL claims"], [/^gl_application/i, "GL application"], [/^(property_)?application(_form)?$/i, "Application"], [/^building_details_letter$/i, "Building letter"]];
-export function tabName(filename: string, first: string) {
+export function tabName(filename: string, first: string, whole = false) {
   if (filename === "Broker's email") return "Email";
   if (filename === "Broker's reply") return `${first}’s reply`;
   const base = filename.replace(/\.\w+$/, "").replace(/^\d{1,2}[ _.-]+(?=[a-z])/i, "").replace(/[ -]+/g, "_"), t = TAB.find(([re]) => re.test(base))?.[1] ?? cap(base.replace(/_/g, " ").toLowerCase());
-  return t.length > 24 ? t.slice(0, 22).trim() + "…" : t;
+  return t.length > 24 && !whole ? t.slice(0, 22).trim() + "…" : t;
 }

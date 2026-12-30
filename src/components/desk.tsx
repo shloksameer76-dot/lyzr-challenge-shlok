@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { createAction, remindAction, sampleReplyAction, startOverAction } from "@/app/actions";
 import type { Answer } from "@/lib/agents/intelligence";
+import { AskPanel } from "./ask";
 import { Ic } from "./icons";
 
 type Say = { text: string; action?: [label: string, run: () => void] };
@@ -22,7 +23,7 @@ export async function startRead(id: string, reread = false, saved = false): Prom
 }
 
 export type Found = { id: string; name: string; note: string; href: string };
-export function Desk({ next, active, replies, brokers, rows }: { next: string[]; active: boolean; replies: { id: string; from: string }[]; brokers: string[]; rows: Found[] }) {
+export function Desk({ who, next, active, replies, brokers, rows }: { who: string; next: string[]; active: boolean; replies: { id: string; from: string }[]; brokers: string[]; rows: Found[] }) {
   const router = useRouter(), path = usePathname(), started = useRef(new Set<string>()), busy = useRef(false);
   const [msg, setMsg] = useState<Say | null>(null), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
@@ -32,6 +33,8 @@ export function Desk({ next, active, replies, brokers, rows }: { next: string[];
   const told = useRef(0);
   useEffect(() => { told.current = Date.now(); }, [msg]);
   useEffect(() => { if (Date.now() - told.current > 1200) setMsg(null); }, [path]);
+  // A notice that offers to go on as someone else is out of date once you have.
+  useEffect(() => setMsg(null), [who]);
   // One new file at a time, so the free Gemini limit is not used up at once.
   useEffect(() => {
     if (busy.current) return;
@@ -63,6 +66,7 @@ export function Desk({ next, active, replies, brokers, rows }: { next: string[];
   return <>
     <Add brokers={brokers} />
     <Search rows={rows} />
+    <AskPanel />
     <div id="toast" aria-live="polite">{msg && <div className="toast" role="status">{msg.text}{msg.action && <button onClick={() => { setMsg(null); msg.action![1](); }}>{msg.action[0]}</button>}</div>}</div>
   </>;
 }

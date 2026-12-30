@@ -2,29 +2,19 @@
 import Link from "next/link";
 import { useState } from "react";
 import { DONE, count, dollars, money, span, suggests } from "@/lib/format";
-import type { Role } from "@/lib/domain";
+import { listed, OPEN, SHUT, withUnderwriter as uw, type Me } from "@/lib/filters";
 import type { Row } from "@/lib/view";
 import { Av } from "./bits";
 import { AddButton, Remind, say } from "./desk";
 import { Ai, Ic } from "./icons";
 
-type Me = { id: string; name: string; role: Role };
-type F = [title: string, test: (r: Row, me: Me) => boolean];
-const uw = (r: Row) => r.holder === "u2" || r.holder === "u3";
-const OPEN: Record<string, F> = {
-  "": ["All open", () => true], over: ["Waiting over a day", (r) => r.late], missing: ["Missing information", (r) => r.asks || r.settle || r.status === "broker"], ready: ["Ready to pass on", (r) => r.status === "review" && !r.asks && !r.settle && !r.stale && !r.reading], uw: ["With an underwriter", uw],
-  emails: ["Emails to approve", (r) => r.asks], maya: ["With Maya", (r) => r.holder === "u1"], rob: ["With Rob", (r) => r.holder === "u2"], mine: ["Needs you", (r, me) => r.holder === me.id], minelate: ["Yours, waiting over a day", (r, me) => r.holder === me.id && r.late],
-};
-const SHUT: Record<string, F> = {
-  decided: ["Decided", () => true], against: ["Went against the agents", (r) => r.decided!.differs], bymine: ["You decided", (r, me) => r.decided!.by === me.name], noreason: ["Missing a reason", (r) => !r.decided!.reason], changed: ["Changed after signing", () => false], read: ["Records to read", (r) => !r.decided!.read && (r.decided!.differs || r.decided!.act === "decline")],
-};
 const PEOPLE: [string, string][] = [["u1", "Maya Ellison"], ["u2", "Rob Castellan"], ["u3", "Ingrid Vale"]];
 
 export function ListView({ rows, me, show, start = "", records = false, changed = [] }: { rows: Row[]; me: Me; show: string; start?: string; records?: boolean; changed?: string[] }) {
-  const key = show === "mine" && me.role === "compliance" ? "read" : show, shut = SHUT[key], [title, test] = shut ?? OPEN[key] ?? OPEN[""];
+  const key = show === "mine" && me.role === "compliance" ? "read" : show, shut = SHUT[key], [title] = shut ?? OPEN[key] ?? OPEN[""];
   const [q, setQ] = useState(start), [status, setStatus] = useState(""), [person, setPerson] = useState(""), [over, setOver] = useState(false), [sel, setSel] = useState<Set<string>>(new Set());
   const who = (r: Row) => (shut ? PEOPLE.find((p) => p[1] === r.decided!.by)?.[0] : r.holder);
-  const list = rows.filter((r) => !!r.decided === !!shut).filter((r) => (key === "changed" ? changed.includes(r.id) : test(r, me))).filter((r) => `${r.insured} ${r.broker} ${r.id}`.toLowerCase().includes(q.trim().toLowerCase()) && (!person || who(r) === person) && (!status || OPEN[status][1](r, me)) && (!over || r.late));
+  const list = (key === "changed" ? rows.filter((r) => changed.includes(r.id)) : listed(rows, key, me)).filter((r) => `${r.insured} ${r.broker} ${r.id}`.toLowerCase().includes(q.trim().toLowerCase()) && (!person || who(r) === person) && (!status || OPEN[status][1](r, me)) && (!over || r.late));
   const sum = list.reduce((n, r) => n + r.value, 0), late = list.filter((r) => r.late), against = list.filter((r) => r.decided?.differs).length, answers = list.flatMap((r) => (r.firstAnswer === null ? [] : [r.firstAnswer])), held = list.filter((r) => r.holder !== "broker"), picked = list.filter((r) => sel.has(r.id)).length;
   const busy = (r: Row) => r.reading === "running" || r.reading === "waiting";
   const groups: [string, Row[]][] = shut ? [] : ([["Being read by the agents", list.filter(busy)], ["Needs you", list.filter((r) => r.holder === me.id && !busy(r))], ["With Maya Ellison", list.filter((r) => r.holder === "u1" && me.id !== "u1" && !busy(r))], ["With a broker", list.filter((r) => r.holder === "broker")], ["With an underwriter", list.filter((r) => uw(r) && r.holder !== me.id)]] as [string, Row[]][]).filter((g) => g[1].length);
@@ -50,7 +40,7 @@ export function ListView({ rows, me, show, start = "", records = false, changed 
   const legend = (g: Row[]) => { const l = g.filter((r) => r.late).length; return l ? <span className="mut sm" style={{ float: "right", fontWeight: 400 }}>{l} of {g.length} waiting over a day</span> : null; };
   return <main className="list" id="main"><div className="hd"><div><span className="mut">{records ? "Compliance" : "Submissions"}</span><h1>{records ? "Decision records" : title}</h1></div><div style={{ display: "flex", gap: 12 }}><button className="btn" onClick={copy} disabled={!list.length}>{picked ? `Copy ${picked} selected` : "Copy list"}</button>{me.role !== "compliance" && <AddButton k>Add submission</AddButton>}</div></div>
     <div className="figs top2"><span>{shut ? "Decided" : "Submissions"}<b>{list.length}</b></span><span>Insured value<b>{money(sum)}</b></span>
-      {shut ? <><span>Average first answer<b>{answers.length ? `${(answers.reduce((a, b) => a + b, 0) / answers.length).toFixed(1)} days` : "None"}</b></span>{against && key !== "against" ? <Link href="/submissions?show=against">Went against the agents<b>{against}<Ic n="arrow-right" s={14} /></b></Link> : <span>Went against the agents<b>{against}</b></span>}</>
+      {shut ? <><span>Average first answer<b>{answers.length ? `${(answers.reduce((a, b) => a + b, 0) / answers.length).toFixed(1)} days` : "None"}</b></span>{against && !key.startsWith("against") ? <Link href="/submissions?show=against">Went against the agents<b>{against}<Ic n="arrow-right" s={14} /></b></Link> : <span>Went against the agents<b>{against}</b></span>}</>
         : <>{over ? <button title="Show every wait" onClick={() => setOver(false)}>Waiting over a day<b>{late.length}<Ic n="x" s={14} /></b></button> : late.length && late.length < list.length ? <button title="Show only these" onClick={() => setOver(true)}>Waiting over a day<b>{late.length}<Ic n="arrow-right" s={14} /></b></button> : <span>Waiting over a day<b>{late.length}</b></span>}<span>Longest wait<b>{held.length ? span(Math.max(...held.map((r) => r.days))) : "None"}</b></span></>}</div>
     <div className="tool"><label className="sr"><Ic n="search" s={14} /><input id="q" placeholder="Search..." value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search submissions" /></label>{opts.length > 0 && pick("status", "Status", status, setStatus, "Any", opts.map((k) => [k, OPEN[k][0]]))}{key !== "mine" && pick("person", "Person", person, setPerson, "Everyone", shut ? PEOPLE.slice(1) : PEOPLE)}</div>
     <div className="w"><table><colgroup>{["k1", "k2", "k3", "", "k5", "k6", "k7"].map((c, i) => <col key={i} className={c} />)}</colgroup><thead><tr><th>{list.length > 0 && <input type="checkbox" aria-label="Select all" checked={picked === list.length} onChange={() => setSel(picked === list.length ? new Set() : new Set(list.map((r) => r.id)))} />}</th><th>Business</th><th>Status</th><th>{shut ? "Decided by, and why" : "Missing or suggested"}</th><th className="rr">Insured, $20m limit</th><th>{shut ? "First answer" : "Waiting"}</th><th>Next step</th></tr></thead>

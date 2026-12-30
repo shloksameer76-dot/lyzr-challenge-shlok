@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { q, tx } from "../db";
 import { EMPTY_RESULT, isClosed, type AgentName, type RunResult, type StageInfo } from "../domain";
 import { GUIDELINE_VERSION, applyGuidelines, bestFact } from "../guidelines";
+import { plainResult } from "../words";
 import { keepEarlier } from "./keep";
 import { NoKeyError, explain, sampleMode, waits } from "../gemini";
 import { SYSTEM, append, type Actor } from "../record";
@@ -47,6 +48,7 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
   });
 
   let result = run.result, stage: AgentName = run.at;
+  let words = <T extends Partial<RunResult>>(x: T): T => x;
   const save = async (info: StageInfo, next: AgentName | null, patch: Partial<RunResult>, summary: string) => {
     result = { ...result, ...patch, stages: [...result.stages, info] };
     await tx(async (t) => {
@@ -61,6 +63,7 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
   const note = async (n: string | null) => { await q("update runs set note = $2 where id = $1", [run.id, n]); };
   const work = async () => {
     const s = (await getSubmission(submissionId))!, docs = await getDocs(submissionId);
+    words = (x) => plainResult(x, docs, s.contact.split(" ")[0], result.facts);
     if (run.fromDocs) {
       const { stage: info, ...read } = await intakeAgent(docs);
       const kept = keepEarlier(read.facts, run.before, docs), back = kept.length - read.facts.length, facts = [...kept, ...run.entered];
@@ -85,18 +88,18 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
     let findings = result.findings, records = result.records, k = result.risk;
     if (stage === "verification") {
       const looked = (who: Actor) => (tool: string, input: unknown, found: unknown) => tx((t) => append(t, submissionId, who, "looked_up", LOOKUP[tool]?.(input as any) ?? tool, { version: run.version, tool, input, found }));
-      const v = await verificationAgent(result, s.broker, docs, looked(agent("verification")), looked(SYSTEM));
+      const v = words(await verificationAgent(result, s.broker, docs, looked(agent("verification")), looked(SYSTEM)));
       const more = v.facts.length - result.facts.length;
       await save(v.stage, "risk", { facts: v.facts, findings: v.findings, records: v.records, notes: v.notes }, v.findings.length ? `Checked our records and raised ${v.findings.length} ${v.findings.length === 1 ? "point" : "points"}` : "Checked our records and found nothing of concern");
       findings = v.findings; records = v.records;
       if (more) await applyRules(`Verification found ${more} more ${more === 1 ? "value" : "values"} in the documents. `);
     }
     if (stage === "risk") {
-      const { stage: info, ...r } = await riskAgent(result, findings, records);
+      const { stage: info, ...raw } = await riskAgent(result, findings, records), r = words({ risk: raw }).risk;
       await save(info, "triage", { risk: r }, `Named ${r.factors.length} risk factors`);
       k = r;
     }
-    const d = await triageAgent(result, findings, k, records, s);
+    const d = words(await triageAgent(result, findings, k, records, s));
     await save(d.stage, null, { recommendation: d.recommendation }, `Recommended: ${d.recommendation.headline}`);
 
     const start = bestFact(result.facts, "effective_date");
@@ -131,6 +134,7 @@ export async function applySaved(submissionId: string, by: Actor) {
   const before = (await getRun(submissionId))?.result.facts ?? [], docs = await getDocs(submissionId);
   const { checks: _, ...rest } = { ...saved.result, facts: keepEarlier(saved.result.facts, before, docs) }, checks = applyGuidelines({ ...rest, today: new Date() });
   const result: RunResult = { ...rest, checks, guidelineVersion: GUIDELINE_VERSION, saved: { readAt: saved.readAt }, recommendation: rest.recommendation && holdToRules(rest.recommendation, checks, rest.findings, rest.facts) };
+  Object.assign(result, plainResult(result, docs, to?.contact.split(" ")[0] ?? "", rest.facts));
   if (result.recommendation && to) result.recommendation = { ...result.recommendation, broker_email: asLetter(result.recommendation.broker_email, to.contact, rest.facts) };
   await tx(async (t) => {
     const [s] = await t<{ status: any }>("select status from submissions where id = $1 for update", [submissionId]);

@@ -26,13 +26,13 @@ const WAITED = [3, 3.1, 2.7, 2.2, 1.8, 1.4, 1.1], AGREED = [[12, 1], [11, 2], [1
 
 export function WaitChart({ average, now }: { average: number | null; now: Date }) {
   const w = weeks(now), cols = [...WAITED, average === null ? 0 : +average.toFixed(1)].map((x, i): Col => ({ h: w[i], now: i === 7, top: i === 7 && average === null ? "" : x.toFixed(1), tot: i === 7 && average === null ? "No first answers yet" : `${x.toFixed(1)} days`, parts: [[Math.max(0, x - 1), "ov"], [Math.min(1, x), "nv"]], rows: i === 7 && average === null ? [] : [["Up to target", Math.min(1, x).toFixed(1), "nv"], ...(x > 1 ? [["Over target", (x - 1).toFixed(1), "or"] as Col["rows"][0]] : [])] }));
-  return <section className="gc"><header><h2>How long brokers wait</h2><Link className="lk" href="/submissions?show=decided">See decided</Link></header>
+  return <section className="gc"><header><h2>How long brokers wait</h2><Link className="lk" href="/submissions?show=week">See decided</Link></header>
     <div className="figs"><span>First answer this week<b>{average === null ? "None yet" : days(+average.toFixed(1))}</b></span><span className="tk">Target<b>1 day</b></span></div>
     <Plot target={1} cols={cols} max={3.6} grid={[0, 1, 2, 3]} unit="d" label="Average working days to a first answer, by week" /><footer>Earlier weeks are sample history</footer></section>;
 }
 export function AgreeChart({ ok, against, now }: { ok: number; against: number; now: Date }) {
   const w = weeks(now), cols = [...AGREED, [ok, against]].map(([a, b], i): Col => ({ h: w[i], now: i === 7, top: a + b, tot: a + b ? `${a + b} decided` : "None decided yet", parts: [[b, "or"], [a, "nv"]], rows: a + b ? [["Matched", a, "nv"], ["Went against", b, "or"]] : [] }));
-  return <section className="gc"><header><h2>People and the agents</h2><Link className="lk" href="/submissions?show=against">See which</Link></header>
+  return <section className="gc"><header><h2>People and the agents</h2><Link className="lk" href="/submissions?show=againstweek">See which</Link></header>
     <div className="figs"><span>Matched this week<b>{ok} of {ok + against}</b></span><span>Went against<b>{against}</b></span></div>
     <Plot cols={cols} max={17} grid={[0, 5, 10, 15]} unit="" label={`Decisions by week. This week ${count(ok + against, "decision")}`} />
     <footer className="lg"><em style={{ "--c": "var(--nv)" } as React.CSSProperties}>Matched</em><em style={{ "--c": "var(--or)" } as React.CSSProperties}>Went against</em><span style={{ marginLeft: "auto" }}>Earlier weeks are sample history</span></footer></section>;
