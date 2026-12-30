@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { q, tx } from "../db";
 import { EMPTY_RESULT, isClosed, type AgentName, type RunResult, type StageInfo } from "../domain";
 import { GUIDELINE_VERSION, applyGuidelines, bestFact } from "../guidelines";
+import { verifyAmount } from "../documents";
 import { plainResult } from "../words";
 import { keepEarlier } from "./keep";
 import { letter } from "./letter";
@@ -14,7 +15,7 @@ import { NoKeyError, explain, sampleMode, waits } from "../gemini";
 import { QuotaError } from "../limits";
 import { SYSTEM, append, type Actor } from "../record";
 import { findSaved, writeSaved } from "../saved-runs";
-import { LimitError, UserError, getDocs, getRun, runState, unreadable, getSubmission, type Run } from "../submissions";
+import { LimitError, UserError, getDocs, getRun, repliedIn, runState, unreadable, getSubmission, type Run } from "../submissions";
 import { INTAKE_PROMPT, intakeAgent } from "./intake";
 import { RISK_PROMPT, riskAgent } from "./risk";
 import { promptHash } from "./shared";
@@ -48,7 +49,7 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
     }
     if (last?.status === "running") await t("update runs set status = 'failed', error = 'Reading stopped before it finished.', finished_at = now() where id = $1", [last.id]);
     const id = randomUUID(), version = (last?.version ?? 0) + 1;
-    const refs = (await t<{ ref: string }>("select ref from documents where submission_id = $1", [submissionId])).map((d) => d.ref);
+    const refs = (await t<{ ref: string }>("select ref from documents where submission_id = $1 and aside is null", [submissionId])).map((d) => d.ref);
     const fromDocs = reread || !last?.result.facts.length || refs.some((r) => !last.result.read?.includes(r));
     const at: AgentName = fromDocs ? "intake" : last!.status !== "done" && !last!.stale && (last!.stage === "risk" || last!.stage === "triage") ? last!.stage : "verification";
     const entered = (last?.result.facts ?? []).filter((f) => f.enteredBy);
@@ -86,7 +87,7 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
       await save(info, "verification", { ...read, losses, premiums, facts, read: docs.map((x) => x.ref) }, `Read ${docs.length} documents and found ${read.facts.length} details${bad ? `. ${bad} could not be matched to the documents` : ""}${back ? `. ${back} from the read before ${back === 1 ? "was" : "were"} kept, because the documents still say so` : ""}`);
       await nameIt(submissionId, facts);
     }
-    result = { ...result, unreadable: unreadable(docs) };
+    result = { ...result, unreadable: unreadable(docs), replied: repliedIn(docs) };
     const applyRules = async (why = "") => {
       const checks = applyGuidelines({ ...result, today: new Date() }), failed = checks.filter((c) => c.result !== "pass");
       result = { ...result, checks, guidelineVersion: GUIDELINE_VERSION };
@@ -160,8 +161,8 @@ export async function goOn(submissionId: string, by: Actor) {
     if (isClosed(now.status)) throw new UserError("This submission has been decided. It can no longer be changed.");
     const runs = await t<Run>(`select *, ${runState} from runs where submission_id = $1 order by version desc`, [submissionId]), last = runs[0], base = canGoOn(runs, docs);
     if (!base) throw new UserError("The agents have not read all of this file yet, so there is no suggestion to go on with.");
-    const at = new Date().toISOString(), r = { ...base.result, facts: last.result.facts, losses: last.result.losses, premiums: last.result.premiums, unreadable: unreadable(docs) };
-    const checks = applyGuidelines({ ...r, today: new Date() }), kept = holdToRules(r.recommendation!, checks, r.findings, r.facts);
+    const at = new Date().toISOString(), r = { ...base.result, facts: last.result.facts, losses: last.result.losses, premiums: last.result.premiums, unreadable: unreadable(docs), replied: repliedIn(docs) };
+    const checks = applyGuidelines({ ...r, today: new Date() }), kept = holdToRules(r.recommendation!, checks, r.findings, r.facts, r);
     const result: RunResult = { ...r, checks, guidelineVersion: GUIDELINE_VERSION, unchecked: at, recommendation: kept };
     Object.assign(result, plainResult(result, docs, s.contact.split(" ")[0], r.facts)); result.recommendation!.broker_email = letter(result.recommendation!, s.insured, s.contact);
     await t("insert into runs (id, submission_id, version, status, result, finished_at) values ($1,$2,$3,'done',$4,now())", [randomUUID(), submissionId, last.version + 1, JSON.stringify(result)]);
@@ -192,8 +193,10 @@ export async function applySaved(submissionId: string, by: Actor) {
   await nameIt(submissionId, saved.result.facts);
   const to = await getSubmission(submissionId);
   const before = (await getRun(submissionId))?.result.facts ?? [], docs = await getDocs(submissionId);
-  const { checks: _, ...rest } = { ...saved.result, facts: keepEarlier(saved.result.facts, before, docs) }, checks = applyGuidelines({ ...rest, today: new Date() });
-  const result: RunResult = { ...rest, checks, guidelineVersion: GUIDELINE_VERSION, saved: { readAt: saved.readAt }, recommendation: rest.recommendation && holdToRules(rest.recommendation, checks, rest.findings, rest.facts) };
+  // What the read found is checked against the documents again, so that a saved run gains from every improvement to the checks.
+  const again = <T extends { doc: string; line: number; quote: string }>(x: T, amount: number) => ({ ...x, ...verifyAmount(docs, x, amount) });
+  const { checks: _, ...rest } = { ...saved.result, facts: keepEarlier(saved.result.facts, before, docs), losses: saved.result.losses.map((l) => again(l, l.incurred)), premiums: saved.result.premiums.map((p) => again(p, p.amount)), replied: repliedIn(docs) }, checks = applyGuidelines({ ...rest, today: new Date() });
+  const result: RunResult = { ...rest, checks, guidelineVersion: GUIDELINE_VERSION, saved: { readAt: saved.readAt }, recommendation: rest.recommendation && holdToRules(rest.recommendation, checks, rest.findings, rest.facts, rest) };
   Object.assign(result, plainResult(result, docs, to?.contact.split(" ")[0] ?? "", rest.facts));
   if (result.recommendation && to) result.recommendation = { ...result.recommendation, broker_email: letter(result.recommendation, (await getSubmission(submissionId))?.insured ?? "", to.contact) };
   await tx(async (t) => {

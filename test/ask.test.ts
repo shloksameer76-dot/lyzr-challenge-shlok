@@ -57,6 +57,16 @@ test("a figure nobody gave, or an answer without a source, is not shown", async 
   const none = (await ask("What did Tolland pay for its trucks?", [say("I could not find that. I looked at the file and our records.", [], false)])).a; assert.equal(none.unsure, undefined); assert.match(none.answer, /could not find/);
   const open = (await ask("How many are open?", [say("8 submissions are open.", ["DESK"])])).a; assert.deepEqual(open.sources.map((s) => s.href), ["/reports"]);
 });
+test("an answer cites the line that states the fact, claims included", async () => {
+  const x = await id("Tolland"), { losses } = (await subs.getRun(x))!.result, fire = losses.find((l) => /fire/i.test(l.description))!, text = `Tolland Furniture had a fire in ${fire.date.slice(0, 4)}. It cost $${fire.incurred.toLocaleString("en-US")}.`;
+  const a = await ask("What happened with the fire?", [say(text, [x])], x), claim = a.a.sources.find((s) => s.ref === `${x}/${fire.id}`)!;
+  assert.ok(a.sent[0].includes(`${x}/${fire.id}`), "the agent is given a source for each claim"); assert.equal(a.sent.length, 1, "code finds the line, so nothing is sent back");
+  assert.match(claim.label, new RegExp(`^Tolland Furniture, .+, line ${fire.line}$`)); assert.equal(claim.href, `/submissions/${x}?src=${fire.id}`); assert.match(claim.text!, /fire/i);
+  // A figure that stands on several lines, or on none, is sent back once.
+  const { cite } = await import("../src/lib/agents/desk-facts"), line = (ref: string, n: number, says: string) => ({ ref, id: "TF-1", doc: "D1", line: n, says }), two = [line("TF-1/L1", 4, "2023-05-20 Glycol leak 18600"), line("TF-1/L2", 5, "2023-08-03 Guest slipped 9400"), line("TF-1/R1", 6, "2023-2024 42300")];
+  assert.deepEqual(cite("The leak in 2023 cost $18,600.", [], two, ""), { add: ["TF-1/L1"], left: [] }); assert.deepEqual(cite("There were claims in 2023.", [], two, ""), { add: [], left: [2023] });
+  assert.deepEqual(cite("The ratio is 67%.", ["TF-1"], two, "is 67%."), { add: [], left: [] }); assert.deepEqual(cite("Something in 2023.", ["TF-1/L2"], two, ""), { add: [], left: [] });
+});
 test("a question can be stopped, and stops asking Gemini", async () => {
   let n = 0; fake.ask = () => { n++; return { ...say("Late.", ["DESK"]), wait: 1500 }; };
   const c = new AbortController(), t0 = Date.now(), p = ai.intelligenceAgent("How many are open?", { user: maya, signal: c.signal }); setTimeout(() => c.abort(new Error("Stopped")), 300);

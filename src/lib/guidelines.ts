@@ -41,13 +41,17 @@ export const bestFact = (facts: Fact[], key: FactKey, location = 0) => {
   return all.find((f) => f.enteredBy) ?? all.find((f) => f.verified) ?? all[0];
 };
 const comparable = (key: FactKey) => FACTS[key].type !== "text";
+/** A value counts once its words were found in a document, or a person entered it. Until then it is shown, and marked, but no rule uses it. */
+export const usable = (f: Fact) => f.verified || !!f.enteredBy;
+/** True when the broker's reply gives one answer to something the first documents disagreed about. */
+export const answeredBy = (c: { facts: Fact[] }, replied: string[] = []) => new Set(c.facts.filter((f) => replied.includes(f.doc)).map((f) => f.norm)).size === 1;
 
 export function conflictsIn(facts: Fact[]) {
   const out: { key: FactKey; location: number; facts: Fact[] }[] = [];
   for (const key of FACT_KEYS) {
     if (!comparable(key)) continue;
     for (const loc of FACTS[key].perLocation ? locationsOf(facts) : [0]) {
-      const all = factsFor(facts, key, loc).filter((f) => f.norm);
+      const all = factsFor(facts, key, loc).filter((f) => f.norm && usable(f));
       if (all.some((f) => f.enteredBy)) continue; // a person has settled it
       if (new Set(all.map((f) => f.norm)).size > 1) out.push({ key, location: loc, facts: all });
     }
@@ -60,14 +64,14 @@ export function missingFacts(facts: Fact[]) {
   for (const key of FACT_KEYS) {
     const d = FACTS[key];
     if (!d.required) continue;
-    for (const loc of d.perLocation ? locationsOf(facts) : [0]) if (!factsFor(facts, key, loc).length) out.push({ key, location: loc });
+    for (const loc of d.perLocation ? locationsOf(facts) : [0]) if (!factsFor(facts, key, loc).some(usable)) out.push({ key, location: loc });
   }
   return out;
 }
 
 export function totalInsuredValue(facts: Fact[]) {
   const keys: FactKey[] = ["building_value", "contents_value", "bi_value"];
-  const used = locationsOf(facts).flatMap((l) => keys.map((k) => bestFact(facts, k, l))).filter((f): f is Fact => num(f) !== undefined);
+  const used = locationsOf(facts).flatMap((l) => keys.map((k) => bestFact(facts.filter(usable), k, l))).filter((f): f is Fact => num(f) !== undefined);
   return { total: used.reduce((s, f) => s + num(f)!, 0), used };
 }
 
@@ -77,23 +81,26 @@ export function lossSummary(losses: Loss[], premiums: Premium[]) {
   return { incurred, premium, ratio: premium > 0 ? incurred / premium : undefined, years: new Set(premiums.map((p) => p.period.trim())).size };
 }
 
-export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums: Premium[]; today: Date; unreadable?: string[] }): Check[] {
-  const { facts, losses, premiums, today } = input;
-  const locs = locationsOf(facts);
+export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums: Premium[]; today: Date; unreadable?: string[]; replied?: string[] }): Check[] {
+  const { losses, premiums, today } = input, facts = input.facts.filter(usable);
+  const locs = locationsOf(input.facts);
   const checks: Check[] = [];
   const conflicts = conflictsIn(facts), prevails = new Set<string>();
   /** A rule cannot pass on a fact the documents disagree about. It waits until a person has settled which one is right. */
   const add = (id: string, result: Check["result"], detail: string, sources: (Fact | Loss | Premium | string | undefined)[] = []) => {
     const used = sources.filter((s): s is Fact | Loss | Premium | string => !!s), open = result === "pass" ? conflicts.filter((c) => !prevails.has(c.key) && used.some((s) => typeof s !== "string" && c.facts.some((f) => f.id === s.id))) : [];
     const ids = [...new Set([...used.map((s) => (typeof s === "string" ? s : s.id)), ...open.flatMap((c) => c.facts.map((f) => f.id))])];
-    checks.push({ id, title: GUIDELINES.find((g) => g.id === id)!.title, result: open.length ? "conflict" : result, detail: open.length ? `${detail} The documents disagree about ${[...new Set(open.map((c) => FACTS[c.key].label.toLowerCase()))].join(" and ")}, so this can't pass until a person settles it.` : detail, sources: ids });
+    checks.push({ id, title: GUIDELINES.find((g) => g.id === id)!.title, result: open.length ? "conflict" : result, detail: open.length ? `${detail} The documents disagree about ${[...new Set(open.map((c) => FACTS[c.key].label.toLowerCase()))].join(" and ")}, so this can't pass until a person settles it.` : detail, sources: ids, ...(open.length && open.every((c) => answeredBy(c, input.replied)) ? { answered: true } : {}) });
   };
   const at = (l: number) => (locs.length > 1 ? ` at location ${l}` : "");
 
-  const missing = missingFacts(facts);
+  const missing = missingFacts(facts), none = missing.filter((m) => !bestFact(input.facts, m.key, m.location)), named = (x: { key: FactKey; location: number }[]) => x.map((m) => FACTS[m.key].label.toLowerCase() + (m.location ? at(m.location) : "")).join(", ");
+  // Something the agents reported and code could not find is not known, whether or not the guide always asks for it.
+  const loose = FACT_KEYS.flatMap((key) => (FACTS[key].perLocation ? locs : [0]).filter((location) => (FACTS[key].required || comparable(key)) && !bestFact(facts, key, location) && bestFact(input.facts, key, location)).map((location) => ({ key, location })));
   const unread = input.unreadable ?? [];
   if (unread.length) add("G-01", "missing", `Could not be read: ${unread.join(", ")}.`);
-  if (missing.length || !unread.length) add("G-01", missing.length ? "missing" : "pass", missing.length ? `Missing: ${missing.map((m) => FACTS[m.key].label.toLowerCase() + (m.location ? at(m.location) : "")).join(", ")}.` : "Everything needed to quote is present.");
+  if (loose.length) add("G-01", "missing", `Could not be matched to a document, so no rule uses it yet: ${named(loose)}. Check it against the document.`, loose.map((m) => bestFact(input.facts, m.key, m.location)));
+  if (none.length || (!unread.length && !loose.length)) add("G-01", none.length ? "missing" : "pass", none.length ? `Missing: ${named(none)}.` : "Everything needed to quote is present.");
 
   const tiv = totalInsuredValue(facts);
   if (tiv.used.length) add("G-02", tiv.total > LIMITS.underwriterTiv ? "refer" : "pass", `Total insured value is ${money(tiv.total)}. The underwriter limit is ${money(LIMITS.underwriterTiv)}.`, tiv.used);
@@ -103,7 +110,7 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
   for (const l of locs) {
     const s = factsFor(facts, "sprinklers", l), settled = s.find((f) => f.enteredBy), area = bestFact(facts, "area_sqft", l);
     const levels = (settled ? [settled] : s).map((f) => f.norm).filter(Boolean);
-    if (!levels.length || num(area) === undefined) continue;
+    if (!levels.length || num(area) === undefined || !occupancy) continue;
     const worst = levels.includes("none") ? "none" : levels.includes("partial") ? "partial" : "full";
     const applies = needsSprinklers && num(area)! > LIMITS.sprinklerArea;
     add("G-03", applies && worst !== "full" ? "refer" : "pass", `${num(area)!.toLocaleString("en-US")} sq ft with ${worst === "none" ? "no" : worst} sprinkler protection${at(l)}.${applies ? "" : " Full protection is not required for this size or use."}`, [area, ...(settled ? [settled] : s)]);
@@ -115,7 +122,7 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
     add("G-04", age > LIMITS.roofAge ? "refer" : "pass", `Roof is ${age} years old${at(l)}.`, [roof]);
   }
   for (const l of locs) {
-    const address = bestFact(facts, "address", l), said = bestFact(facts, "flood_zone", l);
+    const address = bestFact(input.facts, "address", l), said = bestFact(input.facts, "flood_zone", l);
     const hz = address ? hazardFor(address.value) : undefined;
     const zone = hz?.flood_zone ?? said?.norm;
     if (hz) prevails.add("flood_zone"); else prevails.delete("flood_zone");
@@ -124,11 +131,14 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
     // A decline has to rest on something we are sure of. If the address or the zone could not be matched to a document, it is confirmed first.
     const basis = hz ? address! : said!, sure = basis.verified || !!basis.enteredBy, outside = /^[AV]/i.test(zone);
     if (outside && !sure) { add("G-05", "missing", `Flood zone ${zone} would be outside appetite${at(l)}, but the ${hz ? "address" : "zone"} could not be matched to a document. Confirm it first.`, [address, said, hz?.ref]); continue; }
+    if (!sure) continue; // G-01 already says that it has to be checked
     add("G-05", outside ? "decline" : "pass", `Flood zone ${zone}${at(l)}${hz ? " from the hazard service" : " as given by the broker"}.${differs ? ` The submission says ${said!.norm}.` : ""}`, [address, said, hz?.ref]);
   }
 
   const ls = lossSummary(losses, premiums);
-  if (ls.ratio !== undefined) add("G-06", ls.ratio > LIMITS.lossRatio ? "refer" : "pass", `${money(ls.incurred)} of losses against ${money(ls.premium)} of premium over ${ls.years} years is ${Math.round(ls.ratio * 100)}%.`, [...losses, ...premiums]);
+  const unsure = [...losses, ...premiums].filter((x) => !x.verified && !x.enteredBy);
+  if (unsure.length) add("G-06", "refer", `${unsure.length === 1 ? "One amount" : `${unsure.length} amounts`} in the claims history could not be matched to the document, so the loss ratio can't be relied on. Check ${unsure.length === 1 ? "it" : "them"} first.`, unsure);
+  else if (ls.ratio !== undefined) add("G-06", ls.ratio > LIMITS.lossRatio ? "refer" : "pass", `${money(ls.incurred)} of losses against ${money(ls.premium)} of premium over ${ls.years} years is ${Math.round(ls.ratio * 100)}%.`, [...losses, ...premiums]);
   const valued = bestFact(facts, "loss_run_valued");
   if (valued?.norm) {
     const days = Math.round((today.getTime() - Date.parse(valued.norm)) / 86_400_000);
@@ -150,8 +160,9 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
   // What a person settled is said as it was: the documents disagreed, and someone chose.
   const settled = conflictsIn(facts.filter((f) => !f.enteredBy)).flatMap((c) => { const by = facts.find((f) => f.enteredBy && f.key === c.key && f.location === c.location); return by ? [{ ...c, by }] : []; });
   const told = settled.map((c) => `The documents disagreed about ${FACTS[c.key].label.toLowerCase()}${c.location ? at(c.location) : ""}. ${c.by.enteredBy!.name} settled it as ${c.by.value}.`).join(" ");
-  if (conflicts.length) add("G-12", "conflict", `${conflicts.map((c) => `${FACTS[c.key].label}${c.location ? at(c.location) : ""}: ${c.facts.map((f) => `${f.doc} says ${f.value}`).join(", ")}.`).join(" ")}${told ? ` ${told}` : ""}`, conflicts.flatMap((c) => c.facts));
-  else if (settled.length) add("G-12", "pass", `${told} They agree on every other fact that can be compared.`, settled.flatMap((c) => c.facts));
+  if (conflicts.length) add("G-12", "conflict", `${conflicts.map((c) => `${FACTS[c.key].label}${c.location ? at(c.location) : ""}: ${c.facts.map((f) => `${f.doc} says ${f.value}`).join(", ")}.${answeredBy(c, input.replied) ? ` The reply says ${c.facts.find((f) => input.replied!.includes(f.doc))!.value}. A person still has to settle it.` : ""}`).join(" ")}${told ? ` ${told}` : ""}`, conflicts.flatMap((c) => c.facts));
+  if (conflicts.length) return conflicts.every((c) => answeredBy(c, input.replied)) ? [...checks.slice(0, -1), { ...checks.at(-1)!, answered: true }] : checks;
+  if (settled.length) add("G-12", "pass", `${told} They agree on every other fact that can be compared.`, settled.flatMap((c) => c.facts));
   else add("G-12", "pass", "The documents agree with each other on every fact that can be compared.");
   return checks;
 }
@@ -161,15 +172,16 @@ const FOUND_BY_AGENT = ["G-13", "G-14", "G-15"];
 /**
  * What the agents may suggest. The guide settles this wherever it is clear, and the agent chooses only where it is not.
  * A decline in the guide is a decline. Asking the broker first needs something the guide calls missing, contradictory or in need of an answer.
+ * A contradiction the broker has already answered is for a person to settle, so the broker is not asked again.
  * This limits the agents. A person can still refer, ask or decline as they see fit.
  */
 export function allowedActions(checks: Check[], findings: Finding[] = []): Action[] {
-  const has = (r: Check["result"]) => checks.some((c) => c.result === r);
+  const has = (r: Check["result"]) => checks.some((c) => c.result === r && !c.answered);
   if (has("decline")) return ["decline"];
   if (has("missing") || has("conflict")) return ["ask_broker", "refer"];
   const found = findings.some((f) => f.sources.some((x) => x === "G-13" || (f.severity !== "info" && FOUND_BY_AGENT.includes(x))));
   if (found) return ["refer", "ask_broker"];
-  if (has("refer")) return ["refer"];
+  if (has("refer") || checks.some((c) => c.answered)) return ["refer"];
   return ["quote", "refer"];
 }
 

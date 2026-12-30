@@ -7,6 +7,7 @@ import { ACTION_LABEL, FACTS, MAY_DECIDE, MAY_PREPARE, USERS, isClosed, type Act
 import { ACCEPTED, MAX_FILE_BYTES, cleanNorm, readLines, sha256 } from "./documents";
 import { GUIDELINE_VERSION, allowedActions, applyGuidelines, bestFact, factsFor, lossSummary, totalInsuredValue } from "./guidelines";
 import { sampleMode } from "./gemini";
+import { findSaved } from "./saved-runs";
 import { placeName } from "./schedule";
 import { workingDaysBefore } from "./priority";
 import { origin, visitor } from "./visitor";
@@ -33,7 +34,11 @@ const MINE = "($2::text is null or desk in (select n from desks where visitor = 
 
 /** Undefined when it does not exist, or is on another visitor's desk. */
 export async function getSubmission(id: string) { return (await q<Submission>(`select * from submissions where id = $1 and ${MINE}`, [id, await visitor()]))[0]; }
-export async function getDocs(id: string) { return q<DocRow>("select id, ref, filename, sha256, lines, added_at, added_by from documents where submission_id = $1 order by added_at, ref", [id]); }
+export async function getDocs(id: string) { return q<DocRow>("select id, ref, filename, sha256, lines, added_at, added_by from documents where submission_id = $1 and aside is null order by added_at, ref", [id]); }
+/** Replies that were set aside before anything read them. */
+export async function getAside(id: string) { return q<DocRow>("select id, ref, filename, sha256, lines, added_at, added_by from documents where submission_id = $1 and aside is not null order by added_at, ref", [id]); }
+/** Everything that arrived after the first email came with a reply. */
+export const repliedIn = (docs: Pick<DocRow, "ref" | "added_at">[]) => { const first = Math.min(...docs.map((d) => +new Date(d.added_at))); return docs.filter((d) => +new Date(d.added_at) > first).map((d) => d.ref); };
 export async function getRun(id: string): Promise<Run | undefined> {
   const [r] = await q<Run & { expired: boolean }>(`select *, ${runState} from runs where submission_id = $1 order by version desc limit 1`, [id]);
   return r?.expired ? { ...r, status: "failed", error: "Reading stopped before it finished." } : r;
@@ -52,7 +57,7 @@ export async function listSubmissions(): Promise<ListRow[]> {
   await ready(); // the page and its layout load side by side, so either may be first
   return q<ListRow>(`select s.*, case when r.expired then 'failed' else r.status end as run_status, coalesce(r.quiet, false) as run_quiet, r.resumed as run_resumed, r.stage as run_stage, r.error as run_error, r.stale, r.result, r.started_at as run_started, r.finished_at as run_finished,
     e.replied_at, coalesce(e.nudged, false) as nudged, coalesce(e.read_by_compliance, false) as read_by_compliance, d.last_decision,
-    (select count(*)::int from documents d where d.submission_id = s.id and d.ref <> 'D0') as docs
+    (select count(*)::int from documents d where d.submission_id = s.id and d.ref <> 'D0' and d.aside is null) as docs
     from submissions s left join lateral (select *, ${runState.replace("status, ", "")} from runs where submission_id = s.id order by version desc limit 1) r on true
     left join lateral (select max(at) filter (where type = 'reply_added') as replied_at, max(idx) filter (where type = 'reminded') > max(idx) filter (where type in ('received','passed_on','taken_back','broker_asked','reply_added','decided','reopened')) as nudged,
       max(idx) filter (where type = 'record_read') > max(idx) filter (where type = 'decided') as read_by_compliance from events where submission_id = s.id) e on true
@@ -68,7 +73,7 @@ export async function getRecord(id: string) {
 /* Arriving */
 
 async function addDocs(t: Q, submissionId: string, files: (Upload & { lines: Doc["lines"] })[], actor: Actor) {
-  const [{ n }] = await t<{ n: number }>("select count(*)::int as n from documents where submission_id = $1", [submissionId]);
+  const [{ n }] = await t<{ n: number }>("select count(*)::int as n from documents where submission_id = $1 and aside is null", [submissionId]);
   const added: { ref: string; filename: string; sha256: string }[] = [];
   for (const [i, f] of files.entries()) {
     const d = { ref: `D${n + i}`, filename: f.filename, sha256: sha256(f.bytes) };
@@ -415,6 +420,37 @@ export async function addReply(id: string, user: User, body: string, uploads: Up
     await append(t, id, asActor(user), "reply_added", `Added ${files.length} new ${files.length === 1 ? "document" : "documents"} from ${s.broker}`, { documents: added });
   });
 }
+/** The fictional broker's own reply to one of the files for trying out, when its finished read is in the repository. */
+export function sampleReplyFor(docs: DocRow[]): Upload[] | undefined {
+  const later = repliedIn(docs), first = docs.filter((d) => !later.includes(d.ref)), dir = path.join(SAMPLES, "to-add");
+  if (!first.length || !fs.existsSync(dir)) return;
+  for (const slug of fs.readdirSync(dir)) {
+    const at = path.join(dir, slug, "reply"); if (!fs.existsSync(at)) continue;
+    const names = fs.readdirSync(at).sort(), text = names.find((n) => n === "reply.txt"); if (!text) continue;
+    // A form sends its line ends as CRLF, so the text has to match what a person would have pasted.
+    const files = [{ filename: "Broker's reply", bytes: Buffer.from(fs.readFileSync(path.join(at, text), "utf8").trim().replace(/\r?\n/g, "\r\n")) }, ...names.filter((n) => n !== text).map((n) => ({ filename: n, bytes: fs.readFileSync(path.join(at, n)) }))];
+    if (findSaved([...first, ...files.map((f, i) => ({ ref: `D${first.length + i}`, sha256: sha256(f.bytes) }))])) return files;
+  }
+}
+/** Documents from a reply that no finished read covers. */
+export const unreadReply = (docs: DocRow[], read: string[] | undefined) => repliedIn(docs).filter((r) => !read?.includes(r));
+/** Puts the sample reply in place of one that could not be read. The person's own reply is set aside, not deleted. */
+export async function useSampleReply(id: string, user: User) {
+  canPrepare(user);
+  const s = await getSubmission(id), docs = await getDocs(id), files = sampleReplyFor(docs);
+  if (!s || !files) throw new UserError("There is no sample reply for this submission.");
+  const mine = repliedIn(docs);
+  if (mine.length) await tx(async (t) => {
+    const { s: now, r } = await lock(t, id);
+    open(now);
+    if (!r || r.status === "running") throw new UserError("The agents are still reading. Try again when they finish.");
+    if ((await t("select 1 from runs where submission_id = $1 and status = 'done' and result->'read' ?| $2::text[]", [id, mine])).length) throw new UserError("This reply has been read, so it stays on the file.");
+    // An earlier reference is free again for the reply that takes its place.
+    await t("update documents set aside = now(), ref = ref || '-' || id where submission_id = $1 and ref = any($2::text[]) and aside is null", [id, mine]);
+    await append(t, id, asActor(user), "reply_set_aside", "Set the reply aside unread, to use the sample reply instead", { documents: docs.filter((d) => mine.includes(d.ref)).map(({ ref, filename, sha256 }) => ({ ref, filename, sha256 })) });
+  });
+  await addReply(id, user, files[0].bytes.toString("utf8"), files.slice(1));
+}
 export async function addSampleReply(id: string, user: User) {
   const s = await getSubmission(id), m = s?.sample ? sampleMeta(s.sample) : undefined;
   if (!m?.reply) throw new UserError("There is no sample reply for this submission.");
@@ -454,7 +490,7 @@ export async function decide(id: string, user: User, d: Decision, reason: string
     const rec = run.result.recommendation!;
     const status: Status = d === "quote" ? "quoted" : d === "decline" ? "declined" : "referred";
     await t("update submissions set status = $2, first_response_at = case when $3 then coalesce(first_response_at, now()) else first_response_at end where id = $1", [id, status, d !== "refer"]);
-    const docs = await t<{ ref: string; filename: string; sha256: string }>("select ref, filename, sha256 from documents where submission_id = $1 order by added_at, ref", [id]);
+    const docs = await t<{ ref: string; filename: string; sha256: string }>("select ref, filename, sha256 from documents where submission_id = $1 and aside is null order by added_at, ref", [id]);
     // The decision carries a full copy of what the person had in front of them.
     await append(t, id, asActor(user), "decided", `${{ quote: "Approved to quote", decline: "Declined", refer: "Referred to the Chief Underwriting Officer" }[d]}`, {
       decision: d, reason: why, recommended: rec.action, differs: differs(rec.action, d, user), value: totalInsuredValue(run.result.facts).total, suggestion: rec.headline, seen: { version: run.version, guidelineVersion: run.result.guidelineVersion, documents: docs, result: run.result },

@@ -87,8 +87,10 @@ export function verifyFact(docs: Doc[], f: Omit<Fact, "id" | "verified">): Omit<
   if (!problem && says && says !== norm) problem = "The value does not match the quoted words.";
   return { ...f, ...(type === "sprinkler" && /^(full|partial|none)$/i.test(f.value.trim()) ? { value: cap(f.value.trim().toLowerCase()) } : {}), norm, line: line || f.line, verified: !problem, problem };
 }
+/** The amount of a claim or a premium. An agent often quotes the words beside it, so the whole line it quoted from is read for the amount. */
 export function verifyAmount(docs: Doc[], c: Cite, amount: number) {
-  const line = findQuote(docs.find((d) => d.ref === c.doc), c);
-  return { line: line || c.line, verified: !!line && digits(c.quote).includes(digits(String(Math.round(amount)))) };
+  const doc = docs.find((d) => d.ref === c.doc), line = findQuote(doc, c), want = String(Math.round(amount));
+  const said = `${c.quote} ${doc?.lines.find((l) => l.n === line)?.text ?? ""}`.replace(/(\d),(?=\d{3}(?!\d))/g, "$1").match(/\d+(\.\d+)?/g) ?? [];
+  return { line: line || c.line, verified: !!line && said.some((x) => String(Math.round(Number(x))) === want) };
 }
 export const renderDocs = (docs: Doc[]) => docs.map((d) => `<document ref="${d.ref}" filename="${d.filename.replace(/[<>"&]/g, "")}">\n${d.lines.map((l) => `${l.n}| ${l.text.replace(/<\/?document/gi, "[document")}`).join("\n")}\n</document>`).join("\n\n");

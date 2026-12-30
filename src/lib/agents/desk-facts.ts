@@ -41,11 +41,11 @@ export function ourRecords(name: string, x: RunResult | null | undefined): Recor
   return [...new Map(hits.filter((h) => names.includes(plain(h.title.split(",")[0])) || places.some((p) => h.body.toLowerCase().startsWith(p.split(",")[0].toLowerCase()) && street(p))).map((h) => [h.ref, h])).values()];
 }
 /** Claims and premiums from the broker's loss run, with whose they are. A loss run comes from the insurer that had the business, which is hardly ever us. */
-export function lossRun(x: RunResult, ours: RecordHit[]) {
+export function lossRun(x: RunResult, ours: RecordHit[], id = "") {
   const ls = lossSummary(x.losses, x.premiums), policy = ours.some((h) => h.kind === "policy");
   return {
     whose: policy ? "The loss run was sent by the broker and comes from the insurer that issued it. Compare it with our own policies in tarnfield_records before saying that any of it was ours." : "Another insurer's figures, sent by the broker. Tarnfield has no policy for this business on record, so Tarnfield never charged these premiums or paid these claims.",
-    premiums_charged_by_that_insurer: x.premiums.map((p) => ({ period: p.period, amount: dollars(p.amount) })), claims_with_that_insurer: x.losses.map((l) => ({ id: l.id, date: l.date, what: l.description, amount: dollars(l.incurred) })),
+    premiums_charged_by_that_insurer: x.premiums.map((p) => ({ source: `${id}/${p.id}`, period: p.period, amount: dollars(p.amount) })), claims_with_that_insurer: x.losses.map((l) => ({ source: `${id}/${l.id}`, date: l.date, what: l.description, amount: dollars(l.incurred) })),
     totals: { premium: dollars(ls.premium), claims: dollars(ls.incurred), claims_to_premium: ls.ratio === undefined ? "not known" : `${Math.round(ls.ratio * 100)}%, limit ${LIMITS.lossRatio * 100}%` }, insured_value: dollars(totalInsuredValue(x.facts).total),
   };
 }
@@ -53,6 +53,31 @@ export function lossRun(x: RunResult, ours: RecordHit[]) {
 /** What the answer is checked against: the text the agent saw, and what it opened. */
 export type Seen = { text: string; premiums: { insured: string; items: Premium[]; ours: boolean }[]; open: { insured: string }[]; closed: { insured: string }[]; longest?: { insured: string; waited: string } };
 const numbers = (t: string) => t.replace(/(\d),(?=\d{3})/g, "$1").match(/\d+(\.\d+)?/g) ?? [];
+/** One line of a submission's file that an answer can rest on, with everything it states. */
+export type Line = { ref: string; id: string; doc: string; line: number; says: string };
+export function linesOf(id: string, x: RunResult): Line[] {
+  const at = (i: string, c: { doc: string; line: number; quote: string }, ...says: unknown[]) => ({ ref: `${id}/${i}`, id, doc: c.doc, line: c.line, says: [c.quote, ...says].join(" ") });
+  return [...x.losses.map((l) => at(l.id, l, l.date, l.description, Math.round(l.incurred))), ...x.premiums.map((p) => at(p.id, p, p.period, Math.round(p.amount))), ...x.facts.filter((f) => !f.enteredBy && f.verified).map((f) => at(f.id, f, f.value, f.norm)), ...x.notes.filter((n) => n.verified).map((n) => at(n.id, n, n.text))];
+}
+/** The dates and amounts in an answer. Small numbers are mostly counts, so they are left out. */
+export const figuresIn = (t: string) => [...new Set(numbers(t).map(Number).filter((n) => n >= 32))];
+const wordsIn = (t: string) => new Set((t.toLowerCase().match(/[a-z]{4,}/g) ?? []).map((w) => w.replace(/(ing|ed|s)$/, "")));
+/**
+ * Completes the sources of an answer. Where one line states a figure that the answer gives, that line is cited, whether or not the agent named it.
+ * What is left over is a figure that no line, record or total shows, and the agent is asked for it once.
+ */
+export function cite(answer: string, cited: string[], lines: Line[], elsewhere: string): { add: string[]; left: number[] } {
+  const said = wordsIn(answer), add: string[] = [], has = (t: string, n: number) => numbers(t).map(Number).includes(n), mine = lines.filter((l) => cited.includes(l.ref)), left: number[] = [];
+  const share = (l: Line) => [...wordsIn(l.says)].filter((w) => said.has(w)).length;
+  for (const n of figuresIn(answer)) {
+    if ([...mine, ...lines.filter((l) => add.includes(l.ref))].some((l) => has(l.says, n))) continue;
+    const found = lines.filter((l) => has(l.says, n)), best = [...found].sort((a, b) => share(b) - share(a)), top = best.filter((l) => share(l) === share(best[0]));
+    // A year alone may stand on many lines, so it needs a word in common too.
+    if (found.length && (n < 1900 || n > 2100 || share(best[0]) > 0) && new Set(top.map((l) => `${l.id} ${l.doc} ${l.line}`)).size === 1) add.push(top[0].ref);
+    else if (!has(elsewhere, n)) left.push(n);
+  }
+  return { add, left };
+}
 const short = (name: string) => name.split(" ").slice(0, 2).join(" ").toLowerCase();
 /** What the answer says that its own evidence does not. The agent is told once, and if it stays wrong the answer is not shown. */
 export function unfounded(question: string, answer: string, seen: Seen): string[] {

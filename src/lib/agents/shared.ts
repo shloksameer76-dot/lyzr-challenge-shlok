@@ -13,7 +13,7 @@ export const promptHash = (prompt: string) => sha256(prompt).slice(0, 12);
 export const stageInfo = (name: AgentName, prompt: string, r: { model: string; inputTokens: number; outputTokens: number; apiCalls: number; toolCalls: number }, t0: number): StageInfo =>
   ({ name, promptHash: promptHash(prompt), model: r.model, inputTokens: r.inputTokens, outputTokens: r.outputTokens, apiCalls: r.apiCalls, toolCalls: r.toolCalls, ms: Date.now() - t0 });
 
-export type FileState = { facts: Fact[]; losses: Loss[]; premiums: Premium[]; notes: Note[]; checks: Check[] };
+export type FileState = { facts: Fact[]; losses: Loss[]; premiums: Premium[]; notes: Note[]; checks: Check[]; replied?: string[] };
 export const describe = (s: FileState) => {
   const tiv = totalInsuredValue(s.facts), ls = lossSummary(s.losses, s.premiums);
   const clean = (t: string) => t.replace(/[<>]/g, "");

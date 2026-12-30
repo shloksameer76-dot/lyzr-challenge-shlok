@@ -7,10 +7,11 @@ import { getDesk, hasReply } from "@/lib/desk";
 import { MAY_PREPARE, isClosed, type Decision } from "@/lib/domain";
 import { canGoOn, getRuns, savedFor } from "@/lib/agents/orchestrator";
 import { inPlaces, longDate } from "@/lib/schedule";
+import { DayError, usedUpToday } from "@/lib/limits";
 import { sampleMode } from "@/lib/gemini";
 import { conflictsIn, guidelineHit, lossSummary, missingFacts, totalInsuredValue } from "@/lib/guidelines";
 import { when } from "@/lib/priority";
-import { getDocs, getEarlierResult, getRecord, getRun, getSubmission, isLive, listSubmissions, mayReopen, policyMessage, twinsOf, whyNot } from "@/lib/submissions";
+import { getAside, sampleReplyFor, unreadReply, getDocs, getEarlierResult, getRecord, getRun, getSubmission, isLive, listSubmissions, mayReopen, policyMessage, twinsOf, whyNot } from "@/lib/submissions";
 import { docWords } from "@/lib/words";
 import { guideRows, tabName, toRow } from "@/lib/view";
 import { hazardFor } from "@/standins/policy-system";
@@ -21,7 +22,7 @@ export async function generateMetadata({ params }: Params) { return { title: (aw
 export default async function Page({ params, searchParams }: Params) {
   const user = await requireUser(), { id } = await params, { tab, src, send } = await searchParams, desk = await getDesk(), s = desk.subs.find((x) => x.id === id);
   if (!s) notFound();
-  const [docs, run, record] = await Promise.all([getDocs(id), getRun(id), getRecord(id)]), result = run?.result ?? null, facts = result?.facts ?? [], row = toRow(s, desk.subs, desk.now);
+  const [docs, run, record, aside] = await Promise.all([getDocs(id), getRun(id), getRecord(id), getAside(id)]), result = run?.result ?? null, facts = result?.facts ?? [], row = toRow(s, desk.subs, desk.now);
   const saved = !run || run.status === "failed" ? await savedFor(id) : undefined;
   const p = record.events.map((e) => ({ ...e, p: JSON.parse(e.payload) })), name = (ref: string) => tabName(docs.find((d) => d.ref === ref)?.filename ?? ref, row.first);
   const known = new Set((result?.records ?? []).map((r) => r.ref));
@@ -30,6 +31,9 @@ export default async function Page({ params, searchParams }: Params) {
   const decisions = p.filter((e) => e.type === "decided"), last = decisions.at(-1), closed = isClosed(s.status), sent = p.findLast((e) => e.type === "sent_to_policy_system"), sentNow = sent && last && sent.idx > last.idx ? sent : undefined;
   const earlier = run && run.version > 1 && run.status === "done" && !run.stale ? await getEarlierResult(id, run.version) : undefined, twins = closed ? [] : twinsOf(s, desk.subs);
   const files = (list: { ref: string; filename: string }[]) => (list ?? []).filter((d) => !/^Broker's /.test(d.filename)).map((d) => ({ ref: d.ref, name: d.filename }));
+  const unread = unreadReply(docs, result?.read).length > 0, edited = [...facts, ...(result?.losses ?? []), ...(result?.premiums ?? [])].some((x) => x.enteredBy);
+  // The sample reply is offered while the broker's answer is awaited, or when one is here that nothing could read. Someone's correction would be lost, so then it is not.
+  const swap = !closed && !edited && run?.status !== "running" && (s.status === "broker" || unread) && !!sampleReplyFor(docs);
   const props: FileProps = {
     row, me: { id: user.id, name: user.name, role: user.role }, start: { tab: tab === "emails" || tab === "record" ? tab : "overview", src, send: !!send },
     docs: docs.map(({ id: key, ref, filename, lines }) => ({ id: key, ref, filename, lines, name: name(ref) })),
@@ -39,9 +43,10 @@ export default async function Page({ params, searchParams }: Params) {
     blocked: Object.fromEntries((["quote", "decline", "refer"] as Decision[]).map((d) => [d, result ? (whyNot(d, user, s, result, twins.length) ?? null) : null])) as FileProps["blocked"],
     mail: p.flatMap((e): FileProps["mail"] => e.type === "received" ? [{ who: `${s.contact}, ${s.broker}`, at: when(e.at), subject: s.subject, body: s.body, files: files(e.p.documents) }]
       : e.type === "broker_asked" ? [{ who: `${e.actor} to ${s.contact}`, at: when(e.at), subject: e.p.subject, body: e.p.body, files: [] }]
-      : e.type === "reply_added" ? [{ who: `${s.contact}, ${s.broker}`, at: when(e.at), subject: "", body: (e.p.documents ?? []).filter((d: { filename: string }) => d.filename === "Broker's reply").map((d: { ref: string }) => docs.find((x) => x.ref === d.ref)?.lines.map((l) => l.text).join("\n\n")).join("\n"), files: files(e.p.documents) }] : []),
+      : e.type === "reply_added" ? [{ who: `${s.contact}, ${s.broker}`, at: when(e.at), subject: "", body: (e.p.documents ?? []).filter((d: { filename: string }) => d.filename === "Broker's reply").map((d: { ref: string; sha256: string }) => [...docs, ...aside].find((x) => x.sha256 === d.sha256 && x.ref.split("-")[0] === d.ref)?.lines.map((l) => l.text).join("\n\n")).join("\n"), files: files((e.p.documents ?? []).filter((d: { ref: string; sha256: string }) => docs.some((x) => x.ref === d.ref && x.sha256 === d.sha256))) }]
+      : e.type === "reply_set_aside" ? [{ who: e.actor, at: when(e.at), subject: "", body: `${e.summary}.`, files: [] }] : []),
     log: p.filter((e) => e.type !== "looked_up").map((e) => ({ at: when(e.at), who: e.role === "system" ? "CaseReady" : e.actor, what: inPlaces(e.summary, facts), why: e.p.reason ?? "", before: e.type === "detail_changed" && e.p.before ? String(e.p.before) : "" })),
-    referral: s.status === "referred" && last ? { by: last.actor, reason: last.p.reason } : null, sampleReply: s.status === "broker" && hasReply(s) && !s.replied_at,
+    referral: s.status === "referred" && last ? { by: last.actor, reason: last.p.reason } : null, sampleReply: s.status === "broker" && hasReply(s) && !s.replied_at, unread, swap, out: !sampleMode() && (await usedUpToday()) ? new DayError().message : null,
     decided: closed && last ? { by: last.actor, reason: last.p.reason, act: last.p.decision } : null, reopen: closed && mayReopen(user, last?.actor),
     send: closed && last && result && MAY_PREPARE.includes(user.role) ? { fields: policyMessage(s, { decision: last.p.decision, reason: last.p.reason, by: last.actor, at: last.at }, result) } : null, sent: sentNow ? { ref: sentNow.p.ref, by: sentNow.actor, at: when(sentNow.at) } : null,
   };

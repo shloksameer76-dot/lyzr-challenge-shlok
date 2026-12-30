@@ -54,6 +54,7 @@ export async function sendAction(id: string) { return act((u) => subs.sendToPoli
 export async function askBrokerAction(id: string, subject: string, body: string) { return act((u) => subs.askBroker(id, u, subject, body)); }
 export async function decideAction(id: string, d: Decision, reason: string, version: number) { return act((u) => subs.decide(id, u, d, reason, version)); }
 export async function sampleReplyAction(id: string) { return act((u) => subs.addSampleReply(id, u)); }
+export async function useSampleReplyAction(id: string) { return act((u) => subs.useSampleReply(id, u)); }
 export async function replyAction(id: string, f: FormData) { return act(async (u) => subs.addReply(id, u, text(f, "body"), await uploads(f))); }
 export async function createAction(f: FormData) {
   return act(async (u) => {

@@ -45,7 +45,7 @@ export type Premium = Cite & { id: string; period: string; amount: number; verif
 export type Note = Cite & { id: string; text: string; verified: boolean };
 
 export type CheckResult = "pass" | "refer" | "decline" | "missing" | "conflict";
-export type Check = { id: string; title: string; result: CheckResult; detail: string; sources: string[] };
+export type Check = { id: string; title: string; result: CheckResult; detail: string; sources: string[]; /** Set on a contradiction that the broker's reply has already answered. A person settles it, and nobody asks again. */ answered?: boolean };
 
 export type Finding = { id: string; severity: "info" | "attention" | "serious"; title: string; detail: string; sources: string[]; unsupported?: boolean };
 
@@ -76,6 +76,8 @@ export type RunResult = {
   read?: string[];
   /** Files that arrived but have no text in them. While any are open, nothing can be quoted. */
   unreadable?: string[];
+  /** The documents that came with a reply from the broker. */
+  replied?: string[];
   facts: Fact[]; losses: Loss[]; premiums: Premium[]; notes: Note[];
   checks: Check[]; findings: Finding[]; records: RecordHit[];
   risk: { summary: string; factors: RiskFactor[] };

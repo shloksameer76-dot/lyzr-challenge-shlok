@@ -23,7 +23,7 @@ Choose **Start over** in the top strip to have the agents read the samples. The 
 
 ## Try a new submission
 
-Drop the four files in `samples/to-add/alder-creek-brewing/` onto Home. When the agents have drafted the email, approve it, choose **Add the reply**, paste `reply/reply.txt` and attach `reply/covington_building_letter.pdf`. The reply contradicts the first schedule, so someone has to settle which is right.
+Drop the four files in `samples/to-add/alder-creek-brewing/` onto Home. When the agents have drafted the email, approve it, choose **Add the reply**, paste `reply/reply.txt` and attach `reply/covington_building_letter.pdf`. The reply contradicts the first schedule, so someone has to settle which is right. **Use the sample reply** does the same in one click. When Gemini's free limit is gone, saved reads of these exact files are used, and they are labelled. A reply in your own words is kept and read later, or set aside for the sample reply.
 
 ## The screens
 

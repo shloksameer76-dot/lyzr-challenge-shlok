@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState, useTransition } from "react";
-import { askBrokerAction, decideAction, passOnAction, reopenAction, replyAction, sendAction, setAmountAction, setFactAction, switchAction, takeBackAction, goOnAction, undoFactAction, type Result } from "@/app/actions";
+import { askBrokerAction, decideAction, passOnAction, reopenAction, replyAction, useSampleReplyAction, sendAction, setAmountAction, setFactAction, switchAction, takeBackAction, goOnAction, undoFactAction, type Result } from "@/app/actions";
 import { AGENT, CHECK } from "@/lib/copy";
 import { FACTS, FACT_KEYS, type AgentName, type Decision, type DocLine, type Entered, type Fact, type FactKey, type RecordHit, type Role, type RunResult } from "@/lib/domain";
 import { DONE, cap, count, dollars, monthDay } from "@/lib/format";
@@ -19,6 +19,7 @@ export type FileProps = {
   run: { version: number; status: "running" | "done" | "failed"; stage: string | null; stale: boolean; error: string | null; note: string | null } | null; noKey: boolean; goOn: boolean; again: boolean; live: boolean; saved: string | null; result: RunResult | null; records: RecordHit[];
   conflicts: { key: FactKey; location: number; facts: Fact[] }[]; missing: { key: FactKey; location: number }[]; guide: GuideRow[]; totals: { value: number; incurred: number; premium: number; years: number }; changes: string[]; twins: { id: string; broker: string }[];
   blocked: Record<Decision, string | null>; mail: Mail[]; log: { at: string; who: string; what: string; why: string; before: string }[]; referral: { by: string; reason: string } | null; sampleReply: boolean;
+  /** A reply is on the file that no agent has read. */ unread: boolean; /** The sample reply can be used here. */ swap: boolean; /** Why the agents cannot be used at all for now. */ out: string | null;
   decided: { by: string; reason: string; act: Decision } | null; reopen: boolean; send: { fields: Record<string, string> } | null; sent: { ref: string; by: string; at: string } | null;
 };
 type Edit = { at: "strip" | "table" | "all"; key?: FactKey; location: number; item?: string; label: string; value: string };
@@ -48,6 +49,7 @@ export function FileView(p: FileProps) {
   /* Where things came from */
   function find(x: string): Hit | undefined {
     if (/^[PSHBG]-/.test(x)) return { doc: x, line: 0, quote: "" };
+    const at = /^(D\d+):(\d+)$/.exec(x); if (at) return { doc: at[1], line: Number(at[2]), quote: "" };
     const i = [...(p.result?.facts ?? []).filter((f) => !f.enteredBy), ...(p.result?.losses ?? []), ...(p.result?.premiums ?? []), ...(p.result?.notes ?? [])].find((y) => y.id === x);
     return i && { doc: i.doc, line: i.line, quote: i.quote };
   }
@@ -63,7 +65,7 @@ export function FileView(p: FileProps) {
   const saveEdit = (value: string, reason: string) => { const e = edit!; act(() => (e.item ? setAmountAction(id, e.item, value, reason) : setFactAction(id, e.key!, e.location, value, reason)), () => { setEdit(null); say(`${cap(e.label)} was changed. The agents are checking again.`); void read(); }); };
   const undo = (f: Fact) => act(() => undoFactAction(id, f.key, f.location), () => { say("Taken back. The documents’ own value is used again."); void read(); });
   const editor = (at: Edit["at"]) => edit?.at === at && <Editor first={first} key={edit.label + (edit.item ?? "")} e={edit} busy={busy} save={saveEdit} cancel={() => setEdit(null)} />;
-  const valuesOf = (k: FactKey, l: number) => { const all = facts.filter((f) => f.key === k && f.location === l && f.value.trim()), by = all.find((f) => f.enteredBy), docs = all.filter((f) => !f.enteredBy); return { by, docs, clash: !by && FACTS[k].type !== "text" && new Set(docs.map((f) => f.norm).filter(Boolean)).size > 1, best: by ?? docs.find((f) => f.verified) ?? docs[0] }; };
+  const valuesOf = (k: FactKey, l: number) => { const all = facts.filter((f) => f.key === k && f.location === l && f.value.trim()), by = all.find((f) => f.enteredBy), docs = all.filter((f) => !f.enteredBy); return { by, docs, clash: !by && FACTS[k].type !== "text" && new Set(docs.filter((f) => f.verified).map((f) => f.norm).filter(Boolean)).size > 1, best: by ?? docs.find((f) => f.verified) ?? docs[0] }; };
   /** One value, as a link to its line. A changed value keeps the old one beside it. */
   const Value = ({ k, l, at, fmt = pretty }: { k: FactKey; l: number; at: Edit["at"]; fmt?: (f: Fact) => string }) => {
     const v = valuesOf(k, l), e: Edit = { at, key: k, location: l, label: label(k, l).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase()), value: v.best?.value ?? "" };
@@ -71,6 +73,9 @@ export function FileView(p: FileProps) {
     if (v.clash) return <><button onClick={() => show(v.docs[0])}>Documents disagree</button><Fix e={e} /></>;
     return <>{v.by ? <span title={v.by.enteredBy!.reason}>{fmt(v.by)}<Was by={v.by.enteredBy!} was={v.docs[0] ? fmt(v.docs[0]) : undefined} /></span> : <button onClick={() => show(v.best!)}>{fmt(v.best)}</button>}{!v.by && !v.best.verified && <span className="red sm" title={v.best.problem} style={{ display: "block" }}>Not found in the document</span>}<Fix e={e} /></>;
   };
+
+  /** Puts the sample reply on the file and has it read. A saved read stands in when Gemini cannot be used. */
+  const useSample = () => act(() => useSampleReplyAction(id), () => { setStuck(""); say("The sample reply is on the file. The agents are reading it."); setTab("overview"); void read(); });
 
   /* Overview */
   const locs = sites(facts), start = valuesOf("effective_date", 0).best, asks = row.asks && mine, handled = p.conflicts.length > 0 && row.replied;
@@ -109,7 +114,7 @@ export function FileView(p: FileProps) {
   const emails = <>
     {p.mail.map((m, i) => <div className="mail" key={i}><header><b>{m.who}</b><span className="mut sm">{m.at}</span></header>{m.subject && <b>{m.subject}</b>}{m.body && <p>{m.body}</p>}{m.files.length > 0 && <div className="sm">{m.files.map((f, j) => <Fragment key={f.ref}>{j > 0 && ", "}<button className="src" onClick={() => { setDoc(f.ref); setHit(null); }}>{f.name}</button></Fragment>)}</div>}</div>)}
     {asks ? <div className="mail"><header><b><Ai />Draft to {row.contact}</b><span className="mut sm">Edit anything before you send it</span></header><input aria-label="Subject" value={letter.subject} maxLength={200} onChange={(e) => setDraft({ ...letter, subject: e.target.value })} /><textarea aria-label="Message" value={letter.body} maxLength={6000} onChange={(e) => setDraft({ ...letter, body: e.target.value })} /></div> : row.asks && <p className="mut">A draft to {row.contact} is waiting for Maya to check it.</p>}
-    {row.status === "broker" && (p.sampleReply ? <p className="mut pulse">{first}’s reply arrives in a few seconds.</p> : me.role !== "compliance" && <Reply first={first} busy={busy} save={(f) => act(() => replyAction(id, f), () => { say("The reply is stored. The agents are reading it."); setTab("overview"); void read(); })} />)}
+    {row.status === "broker" && (p.sampleReply ? <p className="mut pulse">{first}’s reply arrives in a few seconds.</p> : me.role !== "compliance" && <Reply first={first} busy={busy} out={p.out} sample={p.swap ? useSample : undefined} save={(f) => act(() => replyAction(id, f), () => { say("The reply is stored. The agents are reading it."); setTab("overview"); void read(); })} />)}
   </>;
 
   /* The next step */
@@ -120,15 +125,17 @@ export function FileView(p: FileProps) {
   const Line = ({ children, end }: { children: React.ReactNode; end?: React.ReactNode }) => <div className="act"><span style={{ flex: 1 }}>{children}</span>{end}</div>;
   const other = row.holder && row.holder !== "broker" ? row.holder : null, suggestion = rec ? { quote: "quote", decline: "decline", refer: "refer to Ingrid Vale", ask_broker: `ask ${first}` }[rec.action] : "";
   const useSaved = p.saved && <button className="btn" disabled={reading} onClick={() => void read(false, true)}>Use the saved run from {p.saved}</button>;
+  const swap = p.swap && p.unread && <button className="btn k" disabled={busy || reading} onClick={useSample}>Use the sample reply</button>;
   const without = p.goOn && <button className="btn" disabled={busy || reading} onClick={() => act(() => goOnAction(id), () => { setStuck(""); say("The guide was applied again, without the agents."); })}>Go on without the agents</button>;
   const foot = p.decided ? <><Line end={<>{p.send && !p.sent && <button className="btn k" onClick={() => setSending(true)}>Check and send to policy system</button>}<Link className={`btn ${p.send && !p.sent ? "" : "k"}`} href={`/records/${id}`}>Open the record</Link></>}><b>{DONE[p.decided.act]} by {p.decided.by}.</b> “{p.decided.reason}”</Line>
       <div className="act"><span className="mut sm" style={{ flex: 1 }}>{p.sent ? `Sent to the policy system as ${p.sent.ref} by ${p.sent.by}, ${p.sent.at}. Simulated.` : p.send ? "Not in the policy system yet." : ""}</span>{p.reopen && !again && <button className="lk sm" onClick={() => setAgain(true)}>Reopen it</button>}</div>
       {again && <div className="act"><textarea aria-label="Why reopen it" placeholder="Why reopen it? The first decision stays on the record." value={why} onChange={(e) => setWhy(e.target.value)} autoFocus /><button className="btn" disabled={busy || why.trim().length < 15} onClick={() => act(() => reopenAction(id, why), () => { setAgain(false); setWhy(""); })}>Reopen</button><button className="lk" onClick={() => setAgain(false)}>Cancel</button></div>}</>
     : p.noKey ? <Line end={mine && <>{useSaved}<button className="btn k" onClick={() => void read()} disabled={reading}>Try again</button></>}><b>Your files are stored, but not read yet.</b> The agents need a Gemini key on the server.</Line>
     : running ? <Line end={<Link className="btn" href="/">Back to Home</Link>}><b>The agents are working on it.</b> You can leave this page, and they carry on.</Line>
-    : failed ? <Line end={mine && <>{useSaved || without}<button className="btn k" onClick={() => void read()}>Try again</button></>}><b>The agents stopped.</b> {run?.error}</Line>
+    : failed ? <Line end={mine && <>{useSaved || swap || without}<button className="btn k" onClick={() => void read()}>Try again</button></>}><b>The agents stopped.</b> {run?.error}</Line>
     : row.status === "broker" ? <Line end={p.sampleReply ? <Link className="btn" href="/">Back to Home</Link> : <button className="btn k" onClick={() => setTab("emails")}>Add the reply</button>}><b>{me.role === "assistant" ? "Your" : "Maya’s"} email went to {row.contact}.</b> {p.sampleReply ? "The agents read the reply as soon as it arrives." : "Add the reply here when it comes, and the agents will read it."}</Line>
     : !mine && other ? <Line end={<>{me.role === "assistant" && other === "u2" && <button className="lk" disabled={busy} onClick={() => act(() => takeBackAction(id), () => say("It is back with you."))}>Take it back</button>}<button className="btn" onClick={() => void switchAction(other, `/submissions/${id}`)}>Continue as {PEOPLE[other].split(" ")[0]}</button></>}><b>With {PEOPLE[other]}.</b> {me.role === "compliance" ? "You can read everything here, but not change it." : "Only they can move it on."}</Line>
+    : run?.stale && p.unread && (stuck || p.out) ? <Line end={<>{swap}<button className={p.swap ? "btn" : "btn k"} onClick={() => void read()}>Try again</button></>}><b>{first}’s reply is kept, but it hasn’t been read.</b> {stuck || p.out}{p.swap ? " You can go on with the sample reply, which has a saved read. Yours stays on the record." : ""}</Line>
     : run?.stale ? <Line end={<>{stuck && without}<button className="btn k" onClick={() => void read()}>Check again</button></>}><b>Something changed since the agents last looked.</b> {stuck || "The suggestion is out of date."}</Line>
     : me.role === "assistant" ? asks ? tab === "emails" ? <Line end={<button className="btn k" disabled={busy} onClick={() => act(() => askBrokerAction(id, letter.subject, letter.body), () => { setDraft(null); say(`Sent to ${row.contact}. This is a demo, so no email really left.`); })}>Approve and send to {first}</button>}><span className="mut sm">This is a demo, so no email really leaves it.</span></Line>
           : <Line end={<><button className="lk" disabled={busy} onClick={pass}>Pass on as it is</button><button className="btn k" onClick={() => { setTab("emails"); left.current?.scrollTo({ top: 0 }); }}>Check the email</button></>}><Ai /><b>Agents suggest asking {first}.</b> {row.gap.n ? `${row.gap.title}.` : rec?.headline}</Line>
@@ -186,8 +193,8 @@ function Settle({ c, what, first, pick, busy, Src, ask, save }: { c: FileProps["
   return <div className="set"><h2>{pick ? `${first} replied. Which answer is right for ${what}?` : `The documents disagree about ${what}`}</h2>{[...by].map(([n, fs]) => pick ? <label className="opt" key={n}><input type="radio" name={c.key + c.location} checked={v === n} onChange={() => setV(n)} /><b>{head(n, fs[0])}</b><span>{fs.map((f, i) => <Fragment key={f.id}>{i > 0 && ", "}<Src ids={[f.id]} /></Fragment>)}{said(n, fs)}</span></label> : <div className="opt x" key={n}><b>{head(n, fs[0])}</b><span>{fs.map((f, i) => <Fragment key={f.id}>{i > 0 && ", "}<Src ids={[f.id]} /></Fragment>)}{said(n, fs)}</span></div>)}
     {pick ? <><input type="text" aria-label="Why this answer" placeholder="Why this one? It goes on the record." value={why} maxLength={500} onChange={(e) => setWhy(e.target.value)} /><div className="act"><button className="btn k" disabled={busy || !v || why.trim().length < 5} onClick={() => save(cap(v), why)}>Use this answer</button><span className="mut sm">Click a document’s name to see the line.</span></div></> : ask && <div className="act"><button className="btn k" onClick={ask}>Check the email to {first}</button></div>}</div>;
 }
-function Reply({ first, busy, save }: { first: string; busy: boolean; save: (f: FormData) => void }) {
-  return <form className="mail" data-reply onSubmit={(e) => { e.preventDefault(); save(new FormData(e.currentTarget)); }}><b>Add {first}’s reply</b><textarea name="body" aria-label="Reply" maxLength={8000} placeholder="Paste the email here" style={{ height: 110 }} /><input type="file" name="files" multiple accept=".pdf,.xlsx,.csv,.txt,.eml" aria-label="Files" /><div className="act"><button className="btn k" disabled={busy}>Add and read it</button></div></form>;
+function Reply({ first, busy, out, sample, save }: { first: string; busy: boolean; out: string | null; sample?: () => void; save: (f: FormData) => void }) {
+  return <form className="mail" data-reply onSubmit={(e) => { e.preventDefault(); save(new FormData(e.currentTarget)); }}><b>Add {first}’s reply</b><textarea name="body" aria-label="Reply" maxLength={8000} placeholder="Paste the email here" style={{ height: 110 }} /><input type="file" name="files" multiple accept=".pdf,.xlsx,.csv,.txt,.eml" aria-label="Files" />{out && <p className="mut sm">{out} A reply in your own words is kept on the file and read once the agents are back.{sample ? " The sample reply has a saved read, so it works now." : ""}</p>}<div className="act"><button className="btn k" disabled={busy}>Add and read it</button>{sample && <button type="button" className="btn" disabled={busy} onClick={sample}>Use the sample reply</button>}</div></form>;
 }
 
 /** The document as it arrived. A schedule of buildings is turned on its side, so that every cell keeps its heading. */

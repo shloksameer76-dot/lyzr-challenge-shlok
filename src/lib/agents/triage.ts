@@ -1,6 +1,6 @@
 /** Triage Agent: recommends one next step and drafts the broker email. A person decides. */
 import { z } from "zod";
-import { ACTION_LABEL, FACTS, type Check, type Fact, type Finding, type Recommendation, type RecordHit, type RiskFactor } from "../domain";
+import { ACTION_LABEL, FACTS, type Check, type Fact, type Finding, type Loss, type Recommendation, type RecordHit, type RiskFactor } from "../domain";
 import { allowedActions, conflictsIn } from "../guidelines";
 import { completeQuestions, reviewQuestions } from "./letter";
 import { runAgent } from "../gemini";
@@ -14,14 +14,14 @@ You are the Triage Agent. Weigh the facts, the rule results, the findings and th
 - refer: needs someone with higher authority, or the guide says refer.
 - decline: outside the appetite guide.
 You are told which actions the appetite guide leaves open. Choose one of those, and say in the headline which rule or fact decides it.
-If something useful to know does not decide the next step, put it in questions with blocks_decision false. It is not a reason to ask the broker first.
+If the broker has already answered a contradiction, a person settles it. Do not ask again.
 If evidence could change a decline, such as a survey, say so in a counterpoint.
 
 Output
 - headline: one sentence, at most 15 words, that says what to do and the main reason.
 - summary: two or three sentences on the business and the risk.
 - reasons: the 2 to 5 facts that drive the recommendation. counterpoints: up to 3 honest points that argue the other way. Each needs sources, using only ids you were given.
-- questions: what to ask the broker, each as one full question that makes sense on its own. When you choose ask_broker, cover everything the rules call MISSING or CONFLICT, so that the broker is written to only once. Ask for context, and never accuse: not "why did the application say no", but "could you tell us about". Do not reveal our own records, another broker's involvement or our suspicions. Code sets these out as a letter. blocks_decision is true only if the answer could change quote, refer or decline. Do not ask for what is already in the file.
+- questions: only what the rules call MISSING or CONFLICT, or what a guide entry cited in a finding tells us to ask. Nothing that would only be good to know. Return an empty list when nothing is open. Write each as one full question that makes sense on its own. For a contradiction, say what each document says, and ask which is right. When you choose ask_broker, cover everything the rules call MISSING or CONFLICT, so that the broker is written to only once. Ask for context, and never accuse: not "why did the application say no", but "could you tell us about". Do not reveal our own records, another broker's involvement or our suspicions. Code sets these out as a letter. blocks_decision is true only if the answer could change quote, refer or decline. Do not ask for what is already in the file.
 - conditions: terms the underwriter may want to attach if they quote. Leave empty if none.`;
 
 const reason = z.object({ text: z.string(), sources: z.array(z.string()) });
@@ -55,7 +55,7 @@ Write the recommendation.`;
     review: (d) => !allowed.includes(d.action) ? `The appetite guide does not leave "${d.action}" open here. Choose from: ${allowed.join(", ")}. Rewrite every part to fit that choice.` : d.action === "ask_broker" ? reviewQuestions(d.questions, state, findings) : null });
   const known = new Set([...idsOf(state), ...findings.map((f) => f.id), ...risk.factors.map((f) => f.id), ...records.map((x) => x.ref)]);
   const check = (x: z.infer<typeof reason>) => { const sources = keepKnown(x.sources, known); return { text: x.text, sources, ...(sources.length ? {} : { unsupported: true }) }; };
-  const recommendation = holdToRules({ ...r.data, broker_email: { subject: "", body: "" }, reasons: r.data.reasons.map(check), counterpoints: r.data.counterpoints.map(check) }, state.checks, findings, state.facts);
+  const recommendation = holdToRules({ ...r.data, broker_email: { subject: "", body: "" }, reasons: r.data.reasons.map(check), counterpoints: r.data.counterpoints.map(check) }, state.checks, findings, state.facts, state);
   return { recommendation, stage: stageInfo("triage", TRIAGE_PROMPT, r, t0) };
 }
 
@@ -63,10 +63,10 @@ Write the recommendation.`;
  * The agent cannot talk its way past the guide. If it still picks a step the guide does not leave open, code takes the first one that is,
  * and writes the reasons from the checks, so that the reasons on the record fit the step.
  */
-export function holdToRules(rec: Recommendation, checks: Check[], findings: Finding[] = [], facts: Fact[] = []): Recommendation {
-  const allowed = allowedActions(checks, findings), asked = (x: Recommendation): Recommendation => ({ ...x, questions: completeQuestions(x.questions, { facts, checks }, findings, x.action === "ask_broker") });
+export function holdToRules(rec: Recommendation, checks: Check[], findings: Finding[] = [], facts: Fact[] = [], more: { losses?: Loss[]; replied?: string[] } = {}): Recommendation {
+  const allowed = allowedActions(checks, findings), asked = (x: Recommendation): Recommendation => ({ ...x, questions: completeQuestions(x.questions, { ...more, facts, checks }, findings, x.action === "ask_broker") });
   if (allowed.includes(rec.action)) return asked(rec);
-  const to = allowed[0], result = { decline: ["decline"], ask_broker: ["missing", "conflict"], refer: ["refer"], quote: [] as string[] }[to], bad = checks.filter((c) => result.includes(c.result)), found = to === "refer" && !bad.length ? findings.filter((f) => f.severity !== "info") : [];
+  const to = allowed[0], result = { decline: ["decline"], ask_broker: ["missing", "conflict"], refer: ["refer"], quote: [] as string[] }[to], hit = checks.filter((c) => result.includes(c.result)), bad = to === "refer" && !hit.length ? checks.filter((c) => c.answered) : hit, found = to === "refer" && !bad.length ? findings.filter((f) => f.severity !== "info") : [];
   const names = [...new Set([...bad.map((c) => c.title.toLowerCase()), ...found.map((f) => f.title.toLowerCase())])], why = names.join(", ") || "no open points";
   const reasons = [...bad.map((c) => ({ text: c.detail, sources: [c.id] })), ...found.map((f) => ({ text: `${f.title}. ${f.detail}`, sources: [f.id] }))].slice(0, 5);
   return asked({ ...rec, action: to, headline: `${ACTION_LABEL[to]}. The appetite guide settles this: ${why}.`, reasons: reasons.length ? reasons : rec.reasons, questions: to === "ask_broker" ? rec.questions : [], broker_email: { subject: "", body: "" }, adjusted: { from: rec.action, why } });

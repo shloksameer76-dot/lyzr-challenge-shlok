@@ -58,6 +58,8 @@ alter table questions add column if not exists desk int;
 alter table questions add column if not exists about text;
 alter table questions add column if not exists shown jsonb;
 create index if not exists questions_chat on questions (chat);
+-- A reply that was never read can be set aside for another. It is kept, and the record says so.
+alter table documents add column if not exists aside timestamptz;
 create or replace function events_are_append_only() returns trigger as $$ begin raise exception 'The record can be added to but not changed'; end $$ language plpgsql;
 drop trigger if exists events_locked on events;
 create trigger events_locked before update or delete or truncate on events for each statement execute function events_are_append_only();
