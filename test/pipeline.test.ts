@@ -93,6 +93,43 @@ test("scans and damaged files are refused with a useful message", async () => {
   await assert.rejects(subs.createSubmission(n, [{ filename: "a.pdf", bytes: Buffer.from("not a pdf") }], actor), /could not be opened/);
   await assert.rejects(subs.createSubmission(n, [{ filename: "a.exe", bytes: Buffer.from("x") }], actor), /not supported/);
 });
+test("a detail entered by hand can be undone until the file is passed on", async () => {
+  const x = await id("Kessler"); await pipe.runPipeline(x, actor, true);
+  const before = guide.bestFact((await subs.getRun(x))!.result.facts, "roof_year", 1)!.value;
+  await subs.setFact(x, maya, "roof_year", 1, "1961", "Typed in by mistake");
+  await subs.undoFact(x, maya, "roof_year", 1);
+  const run = (await subs.getRun(x))!, { events, check } = await subs.getRecord(x);
+  assert.equal(guide.bestFact(run.result.facts, "roof_year", 1)!.value, before); assert.equal(run.stale, true);
+  assert.deepEqual(events.slice(-2).map((e) => e.type), ["detail_changed", "detail_undone"]); assert.equal(check.ok, true);
+  await assert.rejects(subs.undoFact(x, maya, "roof_year", 1), /nothing to undo/);
+  await pipe.runPipeline(x, actor, false); await subs.setFact(x, maya, "roof_year", 1, "2015", "Broker said so by phone"); await pipe.runPipeline(x, actor, false);
+  await subs.passToUnderwriter(x, maya);
+  await assert.rejects(subs.undoFact(x, maya, "roof_year", 1), /passed on/);
+});
+test("one unreadable attachment is kept and blocks a quote until a new copy arrives", async () => {
+  const fs = await import("node:fs"), dir = "samples/tolland-furniture/", m = subs.sampleMeta("tolland-furniture");
+  const files = m.files.map((f) => ({ filename: f, bytes: fs.readFileSync(dir + f) }));
+  const x = await subs.createSubmission({ ...m, insured: "Tolland Two", broker: "Other" }, [...files, { filename: "scan.pdf", bytes: Buffer.from("not a pdf") }], actor);
+  await pipe.runPipeline(x, actor, true);
+  let r = (await subs.getRun(x))!.result;
+  assert.deepEqual(r.unreadable, ["scan.pdf"]); assert.ok(result(r, "G-01").includes("missing")); assert.ok(!guide.allowedActions(r.checks).includes("quote"));
+  await subs.addReply(x, maya, "Here is a clean copy.", [{ filename: "scan.txt", bytes: Buffer.from("A clean copy") }]);
+  await pipe.runPipeline(x, actor, true); r = (await subs.getRun(x))!.result;
+  assert.deepEqual(r.unreadable, []); assert.deepEqual(result(r, "G-01"), ["pass"]);
+});
+test("an underwriter cannot quote business two brokers sent", async () => {
+  const fs = await import("node:fs"), m = subs.sampleMeta("tolland-furniture"), files = m.files.map((f) => ({ filename: f, bytes: fs.readFileSync("samples/tolland-furniture/" + f) }));
+  const x = await subs.createSubmission({ ...m, insured: "TOLLAND FURNITURE, INC.", broker: "Halden Brokerage" }, files, actor), first = await id("Tolland Furniture");
+  const all = await subs.listSubmissions(), s = all.find((r) => r.id === x)!;
+  assert.deepEqual(subs.twinsOf(s, all).map((r) => r.id), [first]);
+  await pipe.runPipeline(x, actor, true); await subs.passToUnderwriter(x, maya);
+  await assert.rejects(subs.decide(x, rob, "quote", "Clean file and inside appetite.", 1), /Another broker/);
+  await subs.decide(x, rob, "decline", "The first broker holds the letter.", 1);
+  await assert.rejects(subs.reopen(x, maya, "I would like this one back."), /Only the person who decided/);
+  await subs.reopen(x, rob, "Halden sent a broker of record letter.");
+  assert.equal((await subs.getSubmission(x)).status, "underwriter");
+  assert.deepEqual((await subs.getRecord(x)).events.slice(-2).map((e) => e.type), ["decided", "reopened"]);
+});
 test("the Gemini client retries, repairs a bad answer once, and gives up cleanly", async () => {
   const { z } = await import("zod"), call = { system: "s", user: "u", output: z.object({ ok: z.boolean() }) }, none = async () => {};
   const ok = (t: string) => ({ status: "completed", output_text: t, steps: [{ type: "model_output", content: [{ type: "text", text: t }] }] }) as any;

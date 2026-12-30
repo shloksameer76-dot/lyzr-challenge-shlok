@@ -9,7 +9,7 @@ import { EMPTY_RESULT, isClosed, type AgentName, type RunResult, type StageInfo 
 import { GUIDELINE_VERSION, applyGuidelines, bestFact } from "../guidelines";
 import { QuotaError } from "../limits";
 import { SYSTEM, append, type Actor } from "../record";
-import { UserError, getDocs, getSubmission, type Run } from "../submissions";
+import { UserError, getDocs, unreadable, getSubmission, type Run } from "../submissions";
 import { INTAKE_PROMPT, intakeAgent } from "./intake";
 import { RISK_PROMPT, riskAgent } from "./risk";
 import { promptHash } from "./shared";
@@ -57,6 +57,7 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
       const bad = read.facts.filter((f) => !f.verified).length;
       await save(info, "verification", { ...read, facts }, `Read ${docs.length} documents and found ${read.facts.length} details${bad ? `. ${bad} could not be matched to the documents` : ""}`);
     }
+    result = { ...result, unreadable: unreadable(docs) };
     const checks = applyGuidelines({ ...result, today: new Date() });
     result = { ...result, checks, guidelineVersion: GUIDELINE_VERSION };
     const failed = checks.filter((c) => c.result !== "pass");

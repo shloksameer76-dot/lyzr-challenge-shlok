@@ -1,61 +1,72 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { KeepReading } from "@/components/keep-reading";
 import { Keys } from "@/components/keys";
-import { First, Rows } from "@/components/rows";
+import { headline } from "@/components/rows";
+import { Seen } from "@/components/seen";
+import { TopFile } from "@/components/top-file";
+import { WaitLine } from "@/components/wait-line";
 import { requireUser } from "@/lib/auth";
-import { NAV, TODAY } from "@/lib/copy";
+import { NAV, RECORDS, TODAY, waitingFor } from "@/lib/copy";
 import { q } from "@/lib/db";
-import { MAY_PREPARE, isClosed, type Action, type Role, type Status } from "@/lib/domain";
-import { LIMITS } from "@/lib/guidelines";
-import { BEFORE_DAYS, queueFor, urgency } from "@/lib/priority";
-import { schedule, short } from "@/lib/schedule";
-import { listSubmissions, type ListRow } from "@/lib/submissions";
+import { ACTION_LABEL, MAY_PREPARE, isClosed, type Action, type Decision } from "@/lib/domain";
+import { ago, queueFor, urgency, waiting, workingDays } from "@/lib/priority";
+import { getDocs, getRecord, listSubmissions } from "@/lib/submissions";
 
 export const metadata = { title: NAV.today };
-
-/** Work is grouped by what this person can do with it now. */
-const GROUPS: Partial<Record<Role, [string, (a: Action | undefined) => boolean][]>> = {
-  assistant: [[TODAY.groups.ask, (a) => a === "ask_broker"], [TODAY.groups.clear, (a) => !!a && a !== "ask_broker"], [TODAY.groups.failed, (a) => !a]],
-  underwriter: [[TODAY.groups.quote, (a) => a === "quote"], [TODAY.groups.refer, (a) => a === "refer"], [TODAY.groups.decline, (a) => a === "decline"], [TODAY.groups.loose, (a) => a === "ask_broker" || !a]],
+type Ev = { submission_id: string; at: string; actor: string; role: string; type: string; payload: string; insured: string };
+const SAY: Record<string, (e: Ev) => string> = {
+  received: () => "New submission", passed_on: () => "Passed to underwriting", broker_asked: () => "Broker asked for more", reply_added: () => "Broker replied",
+  decided: (e) => ({ quote: "Quoted", decline: "Declined", refer: "Referred" })[JSON.parse(e.payload).decision as Decision],
 };
-const value = (s: ListRow) => schedule(s.result).reduce((n, b) => n + b.value, 0);
+const short = (name: string) => name.split(" ").slice(0, name.length > 18 ? 1 : 2).join(" ");
 
-export default async function Today() {
-  const user = await requireUser();
-  if (user.role === "compliance") redirect("/records");
-  const all = (await listSubmissions()).sort((a, b) => urgency(b).score - urgency(a).score);
-  const is = (...s: Status[]) => all.filter((x) => s.includes(x.status));
-  const mine = queueFor(user, all), [first, ...rest] = mine;
+/** The desk: one file open on top, the rest behind it in order. */
+export default async function Today({ searchParams }: { searchParams: Promise<{ file?: string; sent?: string }> }) {
+  const user = await requireUser(), { file, sent: sentId } = await searchParams, all = await listSubmissions();
+  const events = await q<Ev>(`select e.submission_id, e.at, e.actor, e.role, e.type, case when e.type = 'decided' then e.payload else '{}' end as payload, s.insured from events e join submissions s on s.id = e.submission_id where e.type in ('received','passed_on','broker_asked','reply_added','decided') order by e.at desc limit 200`);
+  const key = `seen_${user.id}`, left = Number((await cookies()).get(key)?.value) || Date.now() - 86_400_000;
+  const since = events.filter((e) => Date.parse(e.at) > left && e.actor !== user.name && !(e.type === "received" && Date.parse(e.at) < Date.now() - 3_600_000)).filter((e, i, a) => a.findIndex((x) => x.submission_id === e.submission_id) === i && e.type !== "received");
+  if (user.role === "compliance") return <Audit events={events} ids={all.map((s) => s.id)} />;
+
+  const mine = queueFor(user, all), top = mine.find((s) => s.id === file) ?? all.find((s) => s.id === file && s.status === "review" && s.run_status === "running" && user.role === "assistant") ?? mine[0], behind = mine.filter((s) => s !== top);
   const reading = all.filter((s) => (s.status === "new" && s.run_status !== "failed") || s.run_status === "running");
-  const waiting = (user.role === "assistant" ? is("broker") : is("review", "broker")).filter((s) => !reading.includes(s));
-  const next = MAY_PREPARE.includes(user.role) ? is("new").filter((s) => !s.run_status).map((s) => s.id) : [];
-
-  const notes: Record<string, string> = {};
-  if (user.role === "senior") for (const e of await q<{ submission_id: string; actor: string; payload: string }>("select submission_id, actor, payload from events where type = 'decided' order by idx")) {
-    const p = JSON.parse(e.payload); if (p.decision === "refer") notes[e.submission_id] = `${e.actor}: "${p.reason}"`;
-  }
-  const title = !mine.length && reading.length ? TODAY.busy : TODAY.title(user.role, mine.length, first?.insured.split(" ")[0]);
-
-  const open = all.filter((s) => !isClosed(s.status) && !s.first_response_at), late = open.filter((s) => urgency(s).late).length;
-  const above = mine.filter((s) => value(s) > LIMITS.underwriterTiv).length;
-  const groups = GROUPS[user.role]?.map(([label, fits]) => [label, rest.filter((s) => fits(s.run_status === "failed" ? undefined : s.result?.recommendation?.action))] as const) ?? [[TODAY.groups.senior, rest] as const];
+  const next = MAY_PREPARE.includes(user.role) ? all.filter((s) => s.status === "new" && !s.run_status).map((s) => s.id) : [];
+  const line = all.filter((s) => !isClosed(s.status) && !s.first_response_at).map((s) => ({ id: s.id, name: short(s.insured), days: workingDays(new Date(s.received_at), new Date()), said: waitingFor(waiting(s)!), mine: mine.includes(s) }));
+  const docs = top ? Object.fromEntries((await getDocs(top.id)).map((d) => [d.ref, d.filename])) : {};
+  const gone = all.find((s) => s.id === sentId && s.status === "broker");
+  const sent = top && events.find((e) => e.type === "decided" && e.submission_id === top.id);
   return (
-    <div className="page">
-      <KeepReading next={next} active={all.some((s) => s.run_status === "running")} /><Keys />
-      <div className="head"><h1>{title}</h1>{user.role !== "senior" && <Link href="/submissions/new" className="btn">{TODAY.add}</Link>}</div>
-      <div className="lead-row">
-        {first ? <First s={first} verb={user.role === "assistant" ? TODAY.open : TODAY.decide} note={notes[first.id]} />
-          : <div className="card first"><p className="muted">{reading.length ? TODAY.busyNote : TODAY.idle}</p></div>}
-        <div className="card side-note">
-          {user.role === "underwriter" ? <><p className="label">{TODAY.authority}</p><p className="big">{short(LIMITS.underwriterTiv)}</p><p className="muted">{above ? TODAY.above(above) : TODAY.within}</p></>
-            : <><p className="label">{TODAY.clock}</p><p className="big">{open.length - late}<span> of {open.length}</span></p><div className="seg" aria-hidden>{open.map((s, i) => <i key={s.id} className={i < open.length - late ? "ok" : ""} />)}</div><p className="muted">{open.length ? TODAY.clockNote(BEFORE_DAYS) : TODAY.clockDone}</p></>}
-        </div>
+    <div className="page desk-page">
+      <KeepReading next={next} active={all.some((s) => s.run_status === "running")} /><Seen name={key} />
+      <Keys files={mine.map((s) => s.id)} current={top?.id} />
+      <div className="head"><h1>{!mine.length && reading.length ? TODAY.busy : TODAY.title(user.role, mine.length, (mine[0]?.insured ?? "").split(" ")[0])}</h1><Link href="/submissions/new" className="btn">{TODAY.add}</Link></div>
+      {gone && <p className="seal ok" role="status">{TODAY.sent(gone.insured, gone.contact.split(" ")[0])}</p>}
+      <WaitLine files={line} current={top?.id} />
+      {top ? <TopFile key={top.id} s={top} role={user.role} docs={docs} referral={sent ? { by: sent.actor, reason: JSON.parse(sent.payload).reason } : undefined} />
+        : <p className="muted lead">{reading.length ? TODAY.busyNote : TODAY.idle}</p>}
+      <div className="under">
+        {behind.length > 0 && <section><p className="label">{TODAY.behind}</p><ul className="stack-list">{behind.map((s) => <li key={s.id}><Link href={`/?file=${s.id}`} scroll={false}><strong>{s.insured}</strong><span>{headline(s)}</span><span className={urgency(s).late ? "late" : "muted"}>{waiting(s) ?? ago(s.received_at)}</span></Link></li>)}</ul></section>}
+        {since.length > 0 && <section><p className="label">{TODAY.since}</p><ul className="since">{since.slice(0, 5).map((e) => <li key={e.submission_id}><Link href={`/submissions/${e.submission_id}`}><strong>{e.insured}</strong></Link> <span className="muted">{SAY[e.type](e)}{e.role !== "system" ? `, ${e.actor.split(" ")[0]}` : ""}</span></li>)}</ul></section>}
       </div>
-      {groups.map(([label, rows]) => rows.length > 0 && <section key={label}><h2>{label} <span className="count">{rows.length}</span></h2><Rows rows={rows} notes={notes} /></section>)}
-      {reading.length > 0 && <section><h2>{TODAY.reading} <span className="count">{reading.length}</span></h2><Rows rows={reading} quiet /></section>}
-      {waiting.length > 0 && <section><h2>{user.role === "assistant" ? TODAY.withBroker : TODAY.withAssistants} <span className="count">{waiting.length}</span></h2><Rows rows={waiting} quiet /></section>}
-      {mine.length > 1 && <p className="keys small muted"><kbd>J</kbd> <kbd>K</kbd> {TODAY.keys[0]} &nbsp; <kbd>Enter</kbd> {TODAY.keys[1]}</p>}
+      {mine.length > 1 && <p className="keys small muted"><kbd>J</kbd> {TODAY.keys[0]} &nbsp; <kbd>Enter</kbd> {TODAY.keys[1]}</p>}
+    </div>
+  );
+}
+
+/** Compliance starts from the latest decision a person made against the recommendation. */
+async function Audit({ events, ids }: { events: Ev[]; ids: string[] }) {
+  const decided = events.filter((e) => e.type === "decided").map((e) => ({ ...e, p: JSON.parse(e.payload) as { decision: Decision; recommended: Action; reason: string; differs: boolean } }));
+  const top = decided.find((e) => e.p.differs) ?? decided[0], rest = decided.filter((e) => e !== top);
+  const ok = (await Promise.all(ids.map(async (id) => (await getRecord(id)).check.ok))).every(Boolean);
+  return (
+    <div className="page desk-page">
+      <div className="head"><h1>{RECORDS.audit(decided.filter((e) => e.p.differs).length, decided.length)}</h1><Link href="/records" className="btn">{RECORDS.all}</Link></div>
+      <p className={`seal ${ok ? "ok" : "bad"}`}>{ok ? RECORDS.sealed(ids.length) : RECORDS.brokenSome}</p>
+      {top && <article className="top-file"><header><div><p className="label">{top.p.differs ? TODAY.latestAgainst : TODAY.latest}</p><h2><Link href={`/records/${top.submission_id}`}>{top.insured}</Link></h2></div><p className="stamp">{ago(top.at)}<span className="muted">{top.actor}</span></p></header>
+        <div className="top-work"><div className="moved"><span><span className="label">{TODAY.saw}</span><b className={`tag t-${top.p.recommended}`}>{ACTION_LABEL[top.p.recommended]}</b></span><i aria-hidden /><span><span className="label">{TODAY.did}</span><b className={`tag t-${top.p.decision}`}>{ACTION_LABEL[top.p.decision]}</b></span></div>
+          <blockquote className="call">“{top.p.reason}”</blockquote><div className="actions"><Link href={`/records/${top.submission_id}`} className="btn primary">{TODAY.check}</Link></div></div></article>}
+      {rest.length > 0 && <div className="under"><section><p className="label">{TODAY.behind}</p><ul className="stack-list">{rest.slice(0, 8).map((e) => <li key={e.submission_id + e.at}><Link href={`/records/${e.submission_id}`}><strong>{e.insured}</strong><span>{e.p.reason}</span><span className="muted">{ACTION_LABEL[e.p.decision]}</span></Link></li>)}</ul></section></div>}
     </div>
   );
 }

@@ -27,6 +27,8 @@ export async function signInAction(_: Result, f: FormData): Promise<Result> {
 export async function signOutAction() { await signOut(); redirect("/sign-in"); }
 
 export async function setFactAction(id: string, key: FactKey, location: number, value: string, reason: string) { return act((u) => subs.setFact(id, u, key, location, value, reason)); }
+export async function undoFactAction(id: string, key: FactKey, location: number) { return act((u) => subs.undoFact(id, u, key, location)); }
+export async function reopenAction(id: string, reason: string) { return act((u) => subs.reopen(id, u, reason)); }
 export async function passOnAction(id: string) { return act((u) => subs.passToUnderwriter(id, u)); }
 export async function askBrokerAction(id: string, subject: string, body: string) { return act((u) => subs.askBroker(id, u, subject, body)); }
 export async function decideAction(id: string, d: Decision, reason: string, version: number) { return act((u) => subs.decide(id, u, d, reason, version)); }

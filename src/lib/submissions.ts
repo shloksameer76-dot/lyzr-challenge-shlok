@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { q, tx, type Q } from "./db";
 import { ACTION_LABEL, FACTS, MAY_DECIDE, MAY_PREPARE, USERS, isClosed, type Decision, type Doc, type Fact, type FactKey, type RunResult, type Status, type User } from "./domain";
-import { MAX_FILE_BYTES, cleanNorm, readLines, sha256 } from "./documents";
+import { ACCEPTED, MAX_FILE_BYTES, cleanNorm, readLines, sha256 } from "./documents";
 import { GUIDELINE_VERSION, allowedActions, applyGuidelines, bestFact, factsFor, lossSummary, totalInsuredValue } from "./guidelines";
 import { SYSTEM, append, asActor, verifyChain, type Actor, type EventRow } from "./record";
 
@@ -55,12 +55,20 @@ async function addDocs(t: Q, submissionId: string, files: (Upload & { lines: Doc
   }
   return added;
 }
+/** Files with no text that nothing has replaced. A readable attachment that arrives later counts as the new copy. */
+export const unreadable = (docs: Pick<DocRow, "filename" | "lines" | "added_at">[]) => docs.filter((d) => !d.lines.length && !docs.some((x) => x.lines.length && x.filename !== "Broker's reply" && new Date(x.added_at) > new Date(d.added_at))).map((d) => d.filename);
+
+/** One bad attachment does not hold up the rest: it is kept, and shown as unreadable. If none can be read, the person is told why. */
 export async function parseUploads(files: Upload[]) {
   if (files.length > 12) throw new UserError("Add up to 12 files at a time.");
-  return Promise.all(files.map(async (f) => {
+  let why: UserError | undefined;
+  const read = await Promise.all(files.map(async (f) => {
     if (f.bytes.length > MAX_FILE_BYTES) throw new UserError(`${f.filename} is larger than 4 MB.`);
-    try { return { ...f, lines: await readLines(f.filename, f.bytes) }; } catch (e) { throw new UserError(e instanceof Error && e.message.startsWith(f.filename) ? e.message : `${f.filename} could not be opened. Check that it is not damaged or password protected.`); }
+    if (!ACCEPTED.some((x) => f.filename.toLowerCase().endsWith(x))) throw new UserError(`${f.filename}: this file type is not supported. Use ${ACCEPTED.join(", ")}.`);
+    try { return { ...f, lines: await readLines(f.filename, f.bytes) }; } catch (e) { why ??= new UserError(e instanceof Error && e.message.startsWith(f.filename) ? e.message : `${f.filename} could not be opened. Check that it is not damaged or password protected.`); return { ...f, lines: [] as Doc["lines"] }; }
   }));
+  if (why && read.every((f) => !f.lines.length)) throw why;
+  return read;
 }
 export type NewSubmission = { insured: string; subject: string; broker: string; contact: string; email: string; body: string };
 export async function createSubmission(n: NewSubmission, uploads: Upload[], actor: Actor, opts: { receivedAt?: Date; sample?: string } = {}) {
@@ -153,6 +161,22 @@ export async function setFact(id: string, user: User, key: FactKey, location: nu
   });
 }
 
+/** Takes back a detail a person entered, up to the point the file is passed on. The documents' own values return. The record keeps both steps. */
+export async function undoFact(id: string, user: User, key: FactKey, location: number) {
+  canPrepare(user);
+  await tx(async (t) => {
+    const { s, r } = await lock(t, id);
+    open(s);
+    if (s.status !== "review" && s.status !== "broker") throw new UserError("This file has been passed on. Change the detail instead.");
+    const was = r?.status === "done" ? r.result.facts.find((f) => f.enteredBy && f.key === key && f.location === location) : undefined;
+    if (!r || !was) throw new UserError("There is nothing to undo.");
+    const facts = r.result.facts.filter((f) => f !== was), result: RunResult = { ...r.result, facts, checks: applyGuidelines({ ...r.result, facts, today: new Date() }), guidelineVersion: GUIDELINE_VERSION };
+    await t("update runs set result = $2, stale = true where id = $1", [r.id, JSON.stringify(result)]);
+    if (key === "effective_date") await t("update submissions set effective_date = $2 where id = $1", [id, bestFact(facts, key)?.norm || null]);
+    await append(t, id, asActor(user), "detail_undone", `Took back ${FACTS[key].label.toLowerCase()}${location ? ` for location ${location}` : ""}: ${was.value}`, { key, location, before: was.value, after: bestFact(facts, key, location)?.value ?? null, checks: result.checks });
+  });
+}
+
 /** The details an assistant used to key by hand. */
 export function policyEntryFields(result: RunResult) {
   const v = (k: FactKey) => bestFact(result.facts, k)?.value ?? "";
@@ -219,10 +243,15 @@ export async function addSampleReply(id: string, user: User) {
   await addReply(id, user, m.reply.body, sampleFiles(m.slug, m.reply.files, "reply"));
 }
 
+const plain = (x: string) => x.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\b(inc|llc|ltd|lp|co|company|corp)\b/g, "").replace(/\s+/g, " ").trim();
+/** Other open files for the same business from a different broker. */
+export const twinsOf = <T extends Pick<Submission, "id" | "insured" | "broker" | "status">>(s: Pick<Submission, "id" | "insured" | "broker">, all: T[]) => all.filter((o) => o.id !== s.id && !isClosed(o.status) && o.broker !== s.broker && plain(o.insured) === plain(s.insured));
+
 /** Why this person cannot choose this decision right now. Undefined when they can. */
-export function whyNot(d: Decision, user: User, s: Pick<Submission, "status">, result: RunResult): string | undefined {
+export function whyNot(d: Decision, user: User, s: Pick<Submission, "status">, result: RunResult, twins = 0): string | undefined {
   if (!MAY_DECIDE[user.role].includes(d)) return d === "refer" ? "You have the highest authority." : "Your role cannot decide.";
   if (s.status === "referred" && user.role !== "senior") return "This is with the Chief Underwriting Officer.";
+  if (d === "quote" && twins && user.role !== "senior") return "Another broker sent this business too. You can refer it.";
   if (d === "quote" && user.role !== "senior" && !allowedActions(result.checks).includes("quote")) {
     const over = result.checks.filter((c) => c.result !== "pass").map((c) => c.title.toLowerCase());
     return `Above your authority because of ${[...new Set(over)].join(", ")}. You can refer it.`;
@@ -240,7 +269,7 @@ export async function decide(id: string, user: User, d: Decision, reason: string
     const run = settled(r);
     if (run.version !== version) throw new UserError("New information arrived while you were reading. Check it, then decide.");
     if (s.status !== "underwriter" && s.status !== "referred") throw new UserError("An assistant still needs to check this file.");
-    const blocked = whyNot(d, user, s, run.result);
+    const blocked = whyNot(d, user, s, run.result, twinsOf(s, await t<Submission>("select * from submissions where id <> $1", [id])).length);
     if (blocked) throw new UserError(blocked);
     const rec = run.result.recommendation!;
     const status: Status = d === "quote" ? "quoted" : d === "decline" ? "declined" : "referred";
@@ -251,6 +280,22 @@ export async function decide(id: string, user: User, d: Decision, reason: string
     await append(t, id, asActor(user), "decided", `${{ quote: "Approved to quote", decline: "Declined", refer: "Referred to the Chief Underwriting Officer" }[d]}`, {
       decision: d, reason: why, recommended: rec.action, differs: rec.action !== d, seen: { version: run.version, guidelineVersion: run.result.guidelineVersion, documents: docs, result: run.result },
     });
+  });
+}
+
+/** Puts a decided file back on the desk of the person who decided it, or of the Chief Underwriting Officer. Nothing already on the record changes. */
+export const mayReopen = (user: User, decidedBy: string | undefined) => user.role === "senior" || (user.role === "underwriter" && decidedBy === user.name);
+export async function reopen(id: string, user: User, reason: string) {
+  const why = reason.trim();
+  if (why.length < 15 || why.length > 2000) throw new UserError("Give your reason in a sentence. It goes on the record.");
+  await tx(async (t) => {
+    const { s } = await lock(t, id);
+    if (!isClosed(s.status)) throw new UserError("This file is already open.");
+    const [last] = await t<{ actor: string }>("select actor from events where submission_id = $1 and type = 'decided' order by idx desc limit 1", [id]);
+    if (!mayReopen(user, last?.actor)) throw new UserError("Only the person who decided, or the Chief Underwriting Officer, can reopen this.");
+    await t("update submissions set status = $2 where id = $1", [id, user.role === "senior" ? "referred" : "underwriter"]);
+    if (s.entry_ref) await t("update policy_entries set decision = null, decided_by = null, decided_at = null where ref = $1", [s.entry_ref]);
+    await append(t, id, asActor(user), "reopened", "Reopened the file", { reason: why, was: s.status });
   });
 }
 

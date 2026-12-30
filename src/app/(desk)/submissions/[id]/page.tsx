@@ -6,7 +6,7 @@ import { MAY_DECIDE, MAY_PREPARE, isClosed, type Decision } from "@/lib/domain";
 import { allowedActions, conflictsIn, guidelineHit, lossSummary, missingFacts, totalInsuredValue } from "@/lib/guidelines";
 import { whatChanged } from "@/lib/changes";
 import { ago, queueFor, urgency, waiting, when } from "@/lib/priority";
-import { getDocs, getEarlierResult, getRecord, getRun, getSubmission, listSubmissions, policyEntryFields, sampleMeta, whyNot } from "@/lib/submissions";
+import { getDocs, getEarlierResult, getRecord, getRun, getSubmission, listSubmissions, mayReopen, policyEntryFields, sampleMeta, twinsOf, unreadable, whyNot } from "@/lib/submissions";
 import { hazardFor } from "@/standins/policy-system";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) { return { title: (await getSubmission((await params).id))?.insured ?? "Submission" }; }
@@ -36,6 +36,9 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
     conflicts: conflictsIn(facts), missing: facts.length ? missingFacts(facts) : [],
     totals: { tiv: totalInsuredValue(facts).total, ...lossSummary(result?.losses ?? [], result?.premiums ?? []) },
     changes: earlier && result ? whatChanged(earlier, result) : [],
+    unreadable: unreadable(docs),
+    twins: closed ? [] : twinsOf(s, rows).map((r) => ({ id: r.id, broker: r.broker })),
+    reopen: closed && mayReopen(user, last?.actor),
     next: after ? { id: after.id, insured: after.insured } : null,
     history: record.events.filter((e) => e.type !== "looked_up").map((e) => ({ idx: e.idx, summary: e.summary, by: e.actor, at: when(e.at), person: e.role !== "agent" && e.role !== "system" })).reverse(),
     entry: result ? policyEntryFields(result) : {},
@@ -43,7 +46,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
     can: {
       prepare: MAY_PREPARE.includes(user.role) && !closed,
       decide: MAY_DECIDE[user.role].length > 0 && !closed && (s.status === "underwriter" || s.status === "referred"),
-      blocked: Object.fromEntries((["quote", "decline", "refer"] as Decision[]).map((d) => [d, result ? whyNot(d, user, s, result) ?? null : null])) as CaseProps["can"]["blocked"],
+      blocked: Object.fromEntries((["quote", "decline", "refer"] as Decision[]).map((d) => [d, result ? whyNot(d, user, s, result, twinsOf(s, rows).length) ?? null : null])) as CaseProps["can"]["blocked"],
     },
     role: user.role,
     sampleReply: !!s.sample && !!sampleMeta(s.sample).reply && !docs.some((d) => d.filename === "Broker's reply"),

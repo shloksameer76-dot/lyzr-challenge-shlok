@@ -77,7 +77,7 @@ export function lossSummary(losses: Loss[], premiums: Premium[]) {
   return { incurred, premium, ratio: premium > 0 ? incurred / premium : undefined, years: new Set(premiums.map((p) => p.period.trim())).size };
 }
 
-export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums: Premium[]; today: Date }): Check[] {
+export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums: Premium[]; today: Date; unreadable?: string[] }): Check[] {
   const { facts, losses, premiums, today } = input;
   const locs = locationsOf(facts);
   const checks: Check[] = [];
@@ -86,7 +86,9 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
   const at = (l: number) => (locs.length > 1 ? ` at location ${l}` : "");
 
   const missing = missingFacts(facts);
-  add("G-01", missing.length ? "missing" : "pass", missing.length ? `Missing: ${missing.map((m) => FACTS[m.key].label.toLowerCase() + (m.location ? at(m.location) : "")).join(", ")}.` : "Everything needed to quote is present.");
+  const unread = input.unreadable ?? [];
+  if (unread.length) add("G-01", "missing", `Could not be read: ${unread.join(", ")}.`);
+  if (missing.length || !unread.length) add("G-01", missing.length ? "missing" : "pass", missing.length ? `Missing: ${missing.map((m) => FACTS[m.key].label.toLowerCase() + (m.location ? at(m.location) : "")).join(", ")}.` : "Everything needed to quote is present.");
 
   const tiv = totalInsuredValue(facts);
   if (tiv.used.length) add("G-02", tiv.total > LIMITS.underwriterTiv ? "refer" : "pass", `Total insured value is ${money(tiv.total)}. The underwriter limit is ${money(LIMITS.underwriterTiv)}.`, tiv.used);

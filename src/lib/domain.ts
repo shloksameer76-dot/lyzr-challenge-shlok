@@ -66,6 +66,8 @@ export type AgentName = "intake" | "verification" | "risk" | "triage" | "intelli
 export type StageInfo = { name: AgentName; model: string; promptHash: string; inputTokens: number; outputTokens: number; ms: number; apiCalls: number; toolCalls: number };
 
 export type RunResult = {
+  /** Files that arrived but have no text in them. While any are open, nothing can be quoted. */
+  unreadable?: string[];
   facts: Fact[]; losses: Loss[]; premiums: Premium[]; notes: Note[];
   checks: Check[]; findings: Finding[]; records: RecordHit[];
   risk: { summary: string; factors: RiskFactor[] };

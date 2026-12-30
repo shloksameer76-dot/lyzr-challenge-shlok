@@ -23,7 +23,7 @@ export default async function Desk({ children }: { children: React.ReactNode }) 
         <Link href="/" className="brand"><Mark />{PRODUCT}</Link>
         <Ask />
         <p className="label">Your desk</p>
-        <NavLinks links={[...(user.role === "compliance" ? [] : [today]), { href: "/submissions", label: NAV.submissions, icon: "submissions" }, { href: "/records", label: NAV.records, icon: "records" }, { href: "/guide", label: NAV.guide, icon: "guide" }]} />
+        <NavLinks links={[today, { href: "/submissions", label: NAV.submissions, icon: "submissions" }, { href: "/records", label: NAV.records, icon: "records" }, { href: "/guide", label: NAV.guide, icon: "guide" }]} />
         {yours.length > 0 && <div className="yours"><p className="label">Your files</p>{yours.map((s) => <Link key={s.id} href={`/submissions/${s.id}`}>{s.insured}</Link>)}</div>}
         <div className="me"><span className="initials" aria-hidden>{user.name.split(" ").map((x) => x[0]).join("")}</span><span className="me-name"><strong>{user.name}</strong><span>{user.title}</span></span><ThemeSwitch /><form action={signOutAction}><button className="link small">Switch desk</button></form></div>
       </aside>
