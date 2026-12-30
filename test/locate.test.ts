@@ -91,3 +91,9 @@ test("every real read in the repository stands as it was, and nearly all of it i
   if (process.env.SHOW) console.log(reads, all, lost);
   assert.ok(reads >= 8, `${reads} reads were tested`); assert.ok(lost.length <= all * 0.1, `${lost.length} of ${all} were not found again:\n${lost.join("\n")}`);
 });
+test("a title an agent wrote in capitals reads as a sentence, and names keep theirs", async () => {
+  const { sentence, evenTitles } = await import("../src/lib/words"), names = new Set(["Akron", "Kessler"]);
+  assert.equal(sentence("Liability Loss Pattern", names), "Liability loss pattern"); assert.equal(sentence("Undisclosed Cancellation of Kessler’s GL Policy", names), "Undisclosed cancellation of Kessler’s GL policy");
+  assert.equal(sentence("Sprinkler conflict at Dayton", names), "Sprinkler conflict at Dayton"); assert.equal(sentence("Akron Sprinklers", names), "Akron sprinklers"); assert.equal(sentence("Flood", names), "Flood");
+  assert.equal(evenTitles({ ...saved, findings: [{ id: "X1", severity: "serious", title: "Prior Cancellation by Granite Mutual", detail: "A policy with Granite Mutual was cancelled.", sources: [] }] }).findings[0].title, "Prior cancellation by Granite Mutual");
+});

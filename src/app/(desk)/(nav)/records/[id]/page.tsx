@@ -11,7 +11,7 @@ import { DONE, cap, dollars, suggests } from "@/lib/format";
 import { when } from "@/lib/priority";
 import { inPlaces, longDate, placeName } from "@/lib/schedule";
 import { EARLIER_SAMPLE, getDocs, getRecord, getSubmission } from "@/lib/submissions";
-import { docWords } from "@/lib/words";
+import { docWords, evenTitles } from "@/lib/words";
 import { guideRows, tabName } from "@/lib/view";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) { return { title: `Record, ${(await getSubmission((await params).id))?.insured ?? ""}` }; }
@@ -23,7 +23,7 @@ export default async function Record({ params }: { params: Promise<{ id: string 
   if (!s) notFound();
   const [{ events, check }, docs] = await Promise.all([getRecord(id), getDocs(id)]), log = events.map((e) => ({ ...e, p: JSON.parse(e.payload) })), all = log.filter((e) => e.type === "decided"), d = all.at(-1), first = s.contact.split(" ")[0], earlier = s.sample === EARLIER_SAMPLE;
   if (!d) return <main className="pg" id="main"><div className="in"><h1>No decision yet</h1><p><Link className="lk" href={`/submissions/${id}`}>Open the submission</Link></p></div></main>;
-  const act = d.p.decision as Decision, r = d.p.seen?.result as RunResult | undefined, name = (ref: string) => tabName(docs.find((x) => x.ref === ref)?.filename ?? ref, first), read = log.some((e) => e.type === "record_read" && e.idx > d.idx), sent = log.findLast((e) => e.type === "sent_to_policy_system" && e.idx > d.idx);
+  const act = d.p.decision as Decision, r = evenTitles(d.p.seen?.result as RunResult | undefined), name = (ref: string) => tabName(docs.find((x) => x.ref === ref)?.filename ?? ref, first), read = log.some((e) => e.type === "record_read" && e.idx > d.idx), sent = log.findLast((e) => e.type === "sent_to_policy_system" && e.idx > d.idx);
   const changed = log.filter((e) => e.type === "detail_changed" || e.type === "detail_undone"), what = (e: (typeof log)[number]) => e.p.label ?? (e.p.key ? FACTS[e.p.key as keyof typeof FACTS].label + (e.p.location && r ? `, ${placeName(r.facts, e.p.location)}` : "") : "A value");
   const src = (f: { id: string; doc: string; line: number }) => <Link className="src sm" style={{ marginLeft: 8 }} href={`/submissions/${id}?src=${f.id}`}>{name(f.doc)}, line {f.line}</Link>;
   return <main className="pg" id="main"><div className="in"><span className="mut"><Link className="src" style={{ color: "inherit" }} href="/records">Decision records</Link></span>

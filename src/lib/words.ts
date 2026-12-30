@@ -41,12 +41,29 @@ export function inWords(text: string, docs: Names, first: string, facts: Fact[])
     .replace(/\blocations? (\d+)\b/gi, (_, n, at, all) => { const p = placeName(facts, Number(n)); return p.startsWith("location ") ? start(at, all, p) : p; }), docs, first);
 }
 
+const capitals = (t: string) => t.match(/\b[A-Z][A-Za-z’']+/g) ?? [];
+/** "Liability Loss Pattern" reads as "Liability loss pattern". Names stay as they are, and so does a title that is a sentence already. */
+export function sentence(title: string, names: Set<string>): string {
+  const words = title.split(" "), long = words.slice(1).filter((w) => /^[A-Za-z]{4,}/.test(w));
+  if (!long.length || long.some((w) => /^[a-z]/.test(w))) return title;
+  return words.map((w, i) => { const core = w.replace(/[^A-Za-z’'-]/g, "").replace(/[’']s$/, ""); return i && /^[A-Z][a-z]/.test(core) && !names.has(core) ? w.replace(/[A-Z]/g, (c) => c.toLowerCase()) : w; }).join(" ");
+}
+/** The titles agents gave, in one style. It runs on what is stored too, so older reads look the same. */
+export function evenTitles<T extends Partial<RunResult> | null | undefined>(r: T, facts: Fact[] = r?.facts ?? []): T {
+  if (!r?.findings && !r?.risk) return r;
+  const items = [...(r.findings ?? []), ...(r.risk?.factors ?? [])];
+  // A word is a name when it stands in a name or address on the file, or with a capital in the middle of a sentence.
+  const names = new Set([...facts.filter((f) => f.key === "insured_name" || f.key === "address").flatMap((f) => capitals(f.value)), ...(r.records ?? []).flatMap((x) => capitals(x.title)), ...items.flatMap((x) => [...x.detail.matchAll(/[a-z,] ([A-Z][A-Za-z’']+)/g)].map((m) => m[1].replace(/[’']s$/, "")))]);
+  for (const w of ["Company", "Building", "Street", "Road", "Avenue"]) names.delete(w);
+  return { ...r, ...(r.findings && { findings: r.findings.map((f) => ({ ...f, title: sentence(f.title, names) })) }), ...(r.risk && { risk: { ...r.risk, factors: r.risk.factors.map((f) => ({ ...f, title: sentence(f.title, names) })) } }) };
+}
+
 /** Every sentence an agent wrote in one result, in words a person knows. */
 export function plainResult<T extends Partial<RunResult>>(r: T, docs: Names, first: string, facts: Fact[]): T {
   const w = (t: string) => inWords(t, docs, first, facts), finding = (f: Finding): Finding => ({ ...f, title: w(f.title), detail: w(f.detail) });
-  return { ...r,
+  return evenTitles({ ...r,
     ...(r.findings && { findings: r.findings.map(finding) }),
     ...(r.risk && { risk: { summary: w(r.risk.summary), factors: r.risk.factors.map((f) => ({ ...f, title: w(f.title), detail: w(f.detail) })) } }),
-    ...(r.recommendation && { recommendation: plainRec(r.recommendation, w) }) };
+    ...(r.recommendation && { recommendation: plainRec(r.recommendation, w) }) }, facts);
 }
 const plainRec = (x: Recommendation, w: (t: string) => string): Recommendation => ({ ...x, headline: w(x.headline), summary: w(x.summary), reasons: x.reasons.map((y) => ({ ...y, text: w(y.text) })), counterpoints: x.counterpoints.map((y) => ({ ...y, text: w(y.text) })), questions: x.questions.map((y) => ({ ...y, question: w(y.question), why: w(y.why) })), conditions: x.conditions.map(w), broker_email: { subject: w(x.broker_email.subject), body: w(x.broker_email.body) } });

@@ -10,6 +10,7 @@ import { sampleMode } from "./gemini";
 import { findSaved } from "./saved-runs";
 import { placeName } from "./schedule";
 import { workingDaysBefore } from "./priority";
+import { evenTitles } from "./words";
 import { origin, visitor } from "./visitor";
 import { SYSTEM, append, asActor, verifyChain, type Actor, type EventRow } from "./record";
 
@@ -49,7 +50,7 @@ export async function getAside(id: string) { return q<DocRow>("select id, ref, f
 export const repliedIn = (docs: Pick<DocRow, "ref" | "added_at">[]) => { const first = Math.min(...docs.map((d) => +new Date(d.added_at))); return docs.filter((d) => +new Date(d.added_at) > first).map((d) => d.ref); };
 export async function getRun(id: string): Promise<Run | undefined> {
   const [r] = await q<Run & { expired: boolean }>(`select *, ${runState} from runs where submission_id = $1 order by version desc limit 1`, [id]);
-  return r?.expired ? { ...r, status: "failed", error: "Reading stopped before it finished." } : r;
+  return r && { ...r, result: evenTitles(r.result), ...(r.expired ? { status: "failed" as const, error: "Reading stopped before it finished." } : {}) };
 }
 /** The last finished read before this one, to show what changed. */
 export async function getEarlierResult(id: string, version: number) { return (await q<{ result: RunResult }>("select result from runs where submission_id = $1 and version < $2 and status = 'done' order by version desc limit 1", [id, version]))[0]?.result; }
@@ -63,7 +64,7 @@ export async function deskNow(): Promise<number> {
 }
 export async function listSubmissions(): Promise<ListRow[]> {
   await ready(); // the page and its layout load side by side, so either may be first
-  return q<ListRow>(`select s.*, case when r.expired then 'failed' else r.status end as run_status, coalesce(r.quiet, false) as run_quiet, r.resumed as run_resumed, r.stage as run_stage, r.error as run_error, r.stale, r.result, r.started_at as run_started, r.finished_at as run_finished,
+  const rows = await q<ListRow>(`select s.*, case when r.expired then 'failed' else r.status end as run_status, coalesce(r.quiet, false) as run_quiet, r.resumed as run_resumed, r.stage as run_stage, r.error as run_error, r.stale, r.result, r.started_at as run_started, r.finished_at as run_finished,
     e.replied_at, coalesce(e.nudged, false) as nudged, coalesce(e.read_by_compliance, false) as read_by_compliance, d.last_decision,
     (select count(*)::int from documents d where d.submission_id = s.id and d.ref <> 'D0' and d.aside is null) as docs
     from submissions s left join lateral (select *, ${runState.replace("status, ", "")} from runs where submission_id = s.id order by version desc limit 1) r on true
@@ -71,6 +72,7 @@ export async function listSubmissions(): Promise<ListRow[]> {
       max(idx) filter (where type = 'record_read') > max(idx) filter (where type = 'decided') as read_by_compliance from events where submission_id = s.id) e on true
     left join lateral (select payload::jsonb - 'seen' || jsonb_build_object('at', at, 'by', actor) as last_decision from events where submission_id = s.id and type = 'decided' order by idx desc limit 1) d on true
     where s.desk = $1 order by s.received_at`, [await deskNow()]);
+  return rows.map((r) => ({ ...r, result: evenTitles(r.result) }));
 }
 export async function getRecord(id: string) {
   const s = await getSubmission(id);
