@@ -10,7 +10,7 @@ import { MAY_PREPARE } from "@/lib/domain";
 import { wayToQuote } from "@/lib/barriers";
 import { sampleMode } from "@/lib/gemini";
 import { takeShare } from "@/lib/limits";
-import { noteTo, own, wordBarriers } from "@/lib/agents/wording";
+import { givesAway, noteTo, wordBarriers } from "@/lib/agents/wording";
 import { goOn } from "@/lib/agents/orchestrator";
 
 export type Result = { error?: string; id?: string };
@@ -64,11 +64,12 @@ export async function replyAction(id: string, f: FormData) { return act(async (u
 export async function wordChangesAction(id: string): Promise<Result & { note?: string; by?: "agent" | "code" }> {
   const u = await requireUser(), s = await subs.getSubmission(id), run = await subs.getRun(id);
   if (!MAY_PREPARE.includes(u.role)) return { error: "Your role can view submissions but not change them." };
-  const asks = run?.status === "done" && s ? wayToQuote(run.result, s.broker)?.barriers.filter((b) => !b.ours) : undefined;
+  const asks = run?.status === "done" && s ? wayToQuote(run.result, s.broker)?.barriers.flatMap((b) => b.tell ?? []) : undefined;
   if (!s || !asks?.length) return { error: "There is nothing to ask the broker for." };
-  let texts = asks.map(own), by: "agent" | "code" = "code";
+  let texts = asks, by: "agent" | "code" = "code";
   if (!sampleMode()) try { await takeShare("question"); const x = await wordBarriers(asks); texts = x.texts; if (x.model) by = "agent"; } catch (e) { console.error(e); }
-  return { note: noteTo(s.contact.split(" ")[0], s.insured, texts), by };
+  if (givesAway(texts.join(" "), asks)) { texts = asks; by = "code"; }
+  return { note: noteTo(s.contact.split(" ")[0], s.insured, texts, run!.result.recommendation!.action === "decline" ? "decline" : "refer"), by };
 }
 export async function trySampleAction(): Promise<Result & { there?: boolean }> {
   let there = false;

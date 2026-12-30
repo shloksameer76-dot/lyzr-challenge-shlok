@@ -37,10 +37,15 @@ test("the finished sample is a whole record, comes first for Samuel, and every p
   const F = await agree(), { rows } = await (await import("../src/lib/desk")).getDesk(), { needs } = await import("../src/lib/view"), first = needs(sam, rows)[0], { events, check } = await subs.getRecord(first.id);
   assert.equal(first.insured, "Marrow Street Logistics"); assert.equal(check.ok, true); assert.equal((await subs.getDocs(first.id)).length, 6);
   assert.deepEqual(events.map((e) => e.type), ["received", "sample_setup", "saved_run_used", "broker_asked", "reply_added", "saved_run_used", "detail_changed", "went_on", "passed_on", "decided", "sent_to_policy_system"]);
-  assert.deepEqual([...events].sort((a, b) => a.at.localeCompare(b.at) || a.idx - b.idx).map((e) => e.idx), events.map((e) => e.idx), "the dates run in order"); assert.ok(Date.now() - Date.parse(events[0].at) > 86_400_000);
+  assert.deepEqual([...events].sort((a, b) => a.at.localeCompare(b.at) || a.idx - b.idx).map((e) => e.idx), events.map((e) => e.idx), "the dates run in order"); for (const e of events.filter((x) => x.type === "saved_run_used")) assert.ok(e.at > JSON.parse(e.payload).readAt, "a read is never used before it was made");
   const d = JSON.parse(events[9].payload); assert.equal(d.decision, "decline"); assert.equal(d.differs, true); assert.ok(d.seen.result.facts.some((f: { enteredBy?: object }) => f.enteredBy)); assert.equal(d.seen.documents.length, 6);
   assert.deepEqual([F.open.length, F.week.length, F.policy.sent.map((x) => x.r.id), F.policy.waiting.length, F.policy.short.length], [7, 6, [first.id], 0, 5]);
   assert.ok(F.against.some((r) => r.id === first.id)); assert.ok(first.firstAnswer! < 1, "the email to the broker is the first answer");
+});
+test("the sample's dates come after its reads, and spread over days once there is room", () => {
+  const made = new Date("2026-12-30T17:09:06Z"), order = ["arrived", "read", "asked", "replied", "reread", "called", "passed", "decided", "sent"] as const;
+  for (const now of ["2026-12-30T21:00:00Z", "2026-12-31T15:00:00Z", "2027-01-04T15:00:00Z", "2027-01-20T15:00:00Z"].map((x) => new Date(x))) { const s = subs.storyDates(now, made), at = order.map((k) => +s[k]); assert.deepEqual([...at].sort((a, b) => a - b), at, now.toISOString()); assert.ok(at[1] > +made && at[8] < +now); }
+  const late = subs.storyDates(new Date("2027-01-20T15:00:00Z"), made); assert.ok(+late.sent - +late.arrived > 2 * 86_400_000 - 1000);
 });
 test("Home and the strip name the same next step, and each person has their own", async () => {
   const { rows } = await (await import("../src/lib/desk")).getDesk(), { needs, nextStep } = await import("../src/lib/view"), steps = USERS.map((u) => nextStep(u, rows));

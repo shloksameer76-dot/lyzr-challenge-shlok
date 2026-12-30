@@ -7,7 +7,7 @@ import { ACTION_LABEL, FACTS, MAY_DECIDE, MAY_PREPARE, USERS, isClosed, type Act
 import { ACCEPTED, MAX_FILE_BYTES, cleanNorm, readLines, sha256 } from "./documents";
 import { GUIDELINE_VERSION, allowedActions, applyGuidelines, bestFact, factsFor, lossSummary, totalInsuredValue, unmatchedFacts } from "./guidelines";
 import { sampleMode } from "./gemini";
-import { findSaved } from "./saved-runs";
+import { findSaved, lastRead } from "./saved-runs";
 import { placeName } from "./schedule";
 import { workingDaysBefore } from "./priority";
 import { evenTitles } from "./words";
@@ -144,12 +144,20 @@ export async function stageSample(id: string) {
 
 /**
  * One sample is finished before anyone arrives, so that Compliance has a whole record to read. The agents' two reads are real ones, saved earlier.
- * What the people did was written for the sample. It goes through the same functions as real work, dated earlier in the week.
+ * What the people did was written for the sample. It goes through the same functions as real work, dated so that the reads come after the day they were really made.
  */
 export const FINISHED = "marrow-street-logistics";
-async function finishSample(id: string) {
-  const { applySaved, savedFor, goOn } = await import("./agents/orchestrator"), by = (n: string) => USERS.find((u) => u.id === n)!, maya = by("u1"), rob = by("u2"), now = new Date();
-  const on = { arrived: 2.2, read: 2.17, asked: 2, replied: 1.2, reread: 1.17, called: 0.9, passed: 0.88, decided: 0.04, sent: 0.02 }, ago = (k: keyof typeof on) => workingDaysBefore(now, on[k]), step = <T>(k: keyof typeof on, fn: () => Promise<T>) => asOf(ago(k), fn);
+/** The story in working days before now. When that would put the agents' reads before the day they were really made, it is squeezed into the time since then. */
+const STORY = { arrived: 2.2, read: 2.17, asked: 2, replied: 1.2, reread: 1.17, called: 0.9, passed: 0.88, decided: 0.04, sent: 0.02 };
+export function storyDates(now: Date, made: Date | undefined): Record<keyof typeof STORY, Date> {
+  const plan = Object.fromEntries(Object.entries(STORY).map(([k, d]) => [k, workingDaysBefore(now, d)])) as Record<keyof typeof STORY, Date>, from = made ? +made + 60_000 : 0;
+  if (from >= +now || from <= +plan.read) return plan;
+  const lo = +plan.read, squeeze = (+now - from) / (+now - lo);
+  return Object.fromEntries(Object.entries(plan).map(([k, d]) => [k, k === "arrived" ? new Date(from - 20 * 60_000) : new Date(from + (+d - lo) * squeeze)])) as Record<keyof typeof STORY, Date>;
+}
+async function finishSample(id: string, on: ReturnType<typeof storyDates>) {
+  const { applySaved, savedFor, goOn } = await import("./agents/orchestrator"), by = (n: string) => USERS.find((u) => u.id === n)!, maya = by("u1"), rob = by("u2"), ago = (k: keyof typeof on) => on[k];
+  const step = <T>(k: keyof typeof on, fn: () => Promise<T>) => asOf(ago(k), fn);
   await step("read", () => tx((t) => append(t, id, SYSTEM, "sample_setup", "This is a sample record. The agents’ reads are real and were saved earlier. The steps people took were written for the sample")));
   await step("read", () => applySaved(id, SYSTEM));
   const mail = (await getRun(id))!.result.recommendation!.broker_email;
@@ -160,7 +168,7 @@ async function finishSample(id: string) {
     await step("called", () => setFact(id, maya, "occupancy", 0, "General warehouse, with foam mattresses on high racks at Alder Avenue", "Called Gareth to check what is stored. A mattress maker moved into Alder Avenue in November."));
     await step("called", () => goOn(id, asActor(maya)));
     await step("passed", () => passToUnderwriter(id, maya));
-    await step("decided", async () => decide(id, rob, "decline", "Foam mattresses on high racks burn fast and hot, in a joisted masonry building. The sprinkler test shows the system works, not that it can hold a foam fire. I would look again after a sprinkler survey.", (await getRun(id))!.version));
+    await step("decided", async () => decide(id, rob, "decline", "Maya’s call changed this. Foam mattresses on high racks burn fast and hot, in a joisted masonry building. The sprinkler test shows the system works, not that it can hold a foam fire. I would look again after a sprinkler survey.", (await getRun(id))!.version));
     await step("sent", () => sendToPolicySystem(id, maya));
   }
   // The rows beside the record take the same dates as its entries.
@@ -193,9 +201,9 @@ export const EARLIER_SAMPLE = "earlier";
  * The same documents need not be read twice. A saved run from the repository comes first, so starting over always gives the newest one.
  * Files without one take the read Gemini made on an earlier desk. The rules run again, and the record says where the read came from.
  */
-async function carryOver(id: string, sample: string, desk: number) {
+async function carryOver(id: string, sample: string, desk: number, story: ReturnType<typeof storyDates>) {
   const { applySaved, savedFor } = await import("./agents/orchestrator");
-  if (sample === FINISHED && (await savedFor(id))) return finishSample(id);
+  if (sample === FINISHED && (await savedFor(id))) return finishSample(id, story);
   if (await savedFor(id)) await applySaved(id, SYSTEM); else if (sampleMode() || !(await reuse(id, sample, desk))) return;
   await stageSample(id);
 }
@@ -219,10 +227,11 @@ export const isLive = (r: RunResult | null | undefined) => !!r?.stages.length &&
 async function setOut(desk: number) {
   await seedEarlier(desk);
   const metas = fs.readdirSync(SAMPLES).filter((d) => fs.existsSync(path.join(SAMPLES, d, "email.json"))).map(sampleMeta).sort((a, b) => b.receivedDaysAgo - a.receivedDaysAgo);
+  const now = new Date(), done = metas.find((m) => m.slug === FINISHED), story = storyDates(now, done && lastRead(done.insured));
   // The numbers follow the order they arrived in. The rest does not depend on each other, so it is done side by side.
   const ids: [id: string, slug: string][] = [];
-  for (const m of metas) ids.push([await createSubmission(m, sampleFiles(m.slug, m.files), SYSTEM, { receivedAt: workingDaysBefore(new Date(), m.receivedDaysAgo), sample: m.slug, desk }), m.slug]);
-  await Promise.all(ids.map(([id, slug]) => carryOver(id, slug, desk)));
+  for (const m of metas) ids.push([await createSubmission(m, sampleFiles(m.slug, m.files), SYSTEM, { receivedAt: m.slug === FINISHED ? story.arrived : workingDaysBefore(now, m.receivedDaysAgo), sample: m.slug, desk }), m.slug]);
+  await Promise.all(ids.map(([id, slug]) => carryOver(id, slug, desk, story)));
 }
 async function seedShared(desk: number) {
   const claimed = await tx(async (t) => { await t("select pg_advisory_xact_lock(727003)"); return (await t("insert into prompts (hash, stage, body) values ($1, 'setup', '') on conflict do nothing returning hash", [desk === 1 ? "seeded" : `seeded-${desk}`])).length > 0; });
@@ -523,6 +532,8 @@ export function whyNot(d: Decision, user: User, s: Pick<Submission, "status">, r
     const loose = unmatchedFacts(result.facts).length, rest = result.checks.filter((c) => c.result !== "pass" && c.result !== "unmatched");
     if (loose && !rest.length) return `${loose === 1 ? "One value has" : `${loose} values have`} to be checked against the documents first.`;
     const over = result.checks.filter((c) => c.result !== "pass").map((c) => c.title.toLowerCase());
+    const no = result.checks.filter((c) => c.result === "decline").map((c) => c.title.toLowerCase());
+    if (no.length) return `Our guide declines this because of ${[...new Set(no)].join(" and ")}. You can decline it, or refer it.`;
     return `Above your authority because of ${[...new Set(over)].join(", ")}. You can refer it.`;
   }
 }
