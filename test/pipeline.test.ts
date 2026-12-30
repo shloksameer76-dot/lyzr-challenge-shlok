@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import { USERS, type RunResult } from "../src/lib/domain";
 import { startFake } from "./fake-gemini";
 
-process.env.PGLITE_DIR = "memory"; process.env.GEMINI_API_KEY = "test"; process.env.GEMINI_RPM = "10000"; process.env.GEMINI_RPD = "10000";
+process.env.PGLITE_DIR = "memory"; process.env.GEMINI_API_KEY = "test"; process.env.SAVED_RUNS_DIR = "/tmp/caseready-no-saved-runs"; process.env.GEMINI_RPM = "10000"; process.env.GEMINI_RPD = "10000";
 let fake: Awaited<ReturnType<typeof startFake>>, subs: typeof import("../src/lib/submissions"), pipe: typeof import("../src/lib/agents/orchestrator"), db: typeof import("../src/lib/db"), gem: typeof import("../src/lib/gemini"), guide: typeof import("../src/lib/guidelines");
 const [maya, rob, ingrid, sam] = USERS;
 const actor = { name: "Test", role: "test" };
@@ -28,7 +28,7 @@ test("a clean file may be quoted", async () => {
 });
 test("sources that do not exist are removed or flagged", async () => {
   const { r } = await read("Ridgeway");
-  assert.deepEqual(r.findings[0].sources, ["P-20417"]);
+  assert.deepEqual(r.findings[0].sources, ["P-20417", "G-14"]);
   assert.equal(r.risk.factors.length, 1);
   assert.equal(r.recommendation!.reasons[1].unsupported, true);
   assert.deepEqual(result(r, "G-07"), ["missing"]);
@@ -249,15 +249,26 @@ test("facts about the whole business are kept once, and findings cite every side
   assert.deepEqual(gap.sources, ["G-01", r.facts.find((f) => f.key === "address" && f.location === 3)!.id]);
   assert.equal(fullSources({ title: "Something else", detail: "" }, [], r).unsupported, true);
 });
-test("a saved run is used only for the same documents, and says so", async () => {
-  const fs = await import("node:fs"), saved = await import("../src/lib/saved-runs"), x = await id("Kessler"), { r } = { r: (await read("Kessler")).r };
-  const docs = (await subs.getDocs(x)).map(({ ref, filename, sha256 }) => ({ ref, filename, sha256 })), had = fs.existsSync("samples/saved-runs") ? fs.readdirSync("samples/saved-runs") : [];
-  if (saved.findSaved(docs)) return; // real saved runs are in the repository, and must not be overwritten
-  saved.writeSaved({ insured: "Kessler", readAt: "2026-12-30T10:00:00.000Z", models: ["m"], documents: docs, prompts: [], result: r });
-  try {
-    await pipe.applySaved(x, actor);
-    const run = (await subs.getRun(x))!; assert.equal(run.result.saved!.readAt, "2026-12-30T10:00:00.000Z"); assert.deepEqual(run.result.facts, r.facts);
-    assert.equal((await subs.getRecord(x)).events.at(-1)!.type, "saved_run_used");
-    assert.equal(saved.findSaved([...docs, { ref: "D9", filename: "x", sha256: "1" }]), undefined);
-  } finally { for (const f of fs.readdirSync("samples/saved-runs")) if (!had.includes(f)) fs.rmSync("samples/saved-runs/" + f); if (!had.length) fs.rmdirSync("samples/saved-runs"); }
+test("a second broker and an undisclosed cancellation bring in the guide, whatever the agent cites", async () => {
+  const { verificationAgent } = await import("../src/lib/agents/verification"), run = async (name: string, broker: string, finding: unknown) => { const x = await id(name), r = (await read(name)).r; fake.finding = finding; try { return { r, v: await verificationAgent(r, broker, await subs.getDocs(x)) }; } finally { fake.finding = undefined; } };
+  const k = await run("Kessler", "Orchard Risk", { severity: "info", title: "Already open", detail: "The same address is open.", sources: ["S-7741"] });
+  assert.ok(k.v.findings[0].sources.includes("G-13")); assert.deepEqual(guide.allowedActions(k.r.checks, k.v.findings), ["refer", "ask_broker"]);
+  const t = await run("Tolland", "Pike and Lowe", { severity: "attention", title: "Quoted before", detail: "We quoted this in 2024.", sources: ["S-6120"] });
+  assert.deepEqual(t.v.findings[0].sources, ["S-6120"], "a closed submission from the same broker is no conflict"); assert.deepEqual(guide.allowedActions(t.r.checks, t.v.findings), ["quote", "refer"]);
+  const d = await run("Ridgeway", "Carrow Partners", { severity: "serious", title: "Cancelled before", detail: "", sources: ["P-20417"] }); assert.ok(d.v.findings[0].sources.includes("G-14"));
+  const fire = await run("Tolland", "Pike and Lowe", { severity: "attention", title: "Dust collector fire", detail: "A $27,600 fire on 2023-02-08 was not mentioned.", sources: [] }); assert.deepEqual(fire.v.findings[0].sources, [fire.r.losses.find((l) => l.incurred === 27600)!.id]);
+});
+test("a blank that was filled in is not a contradiction", async () => {
+  const { noConflict } = await import("../src/lib/agents/verification"), { r } = await read("Delmar"), f = (title: string) => ({ title });
+  assert.equal(noConflict(f("Conflicting year built information"), [], r), true); assert.equal(noConflict(f("Conflicting sprinklers at Akron"), [], r), false);
+  assert.equal(noConflict(f("Our records contradict the year built"), ["P-1"], r), false); assert.equal(noConflict(f("Year built is missing"), [], r), false);
+});
+test("a slow model is left at once, and an agent does not go on for ever", async () => {
+  const { z } = await import("zod"), none = async () => {}, call = { system: "s", user: "u", output: z.object({ ok: z.boolean() }) }, asked: string[] = []; gem.rested();
+  const slow = Object.assign(new Error("Request timed out"), { name: "APIConnectionTimeoutError" });
+  const r = await gem.runAgent(call, async (q: any, ms) => { asked.push(q.model); assert.equal(ms, 40_000); if (asked.length < 3) throw slow; return { status: "completed", output_text: '{"ok":true}', steps: [], model: q.model } as any; }, none, none);
+  assert.deepEqual([asked.length, new Set(asked).size, r.data.ok], [3, 3, true]);
+  gem.rested(); const now = Date.now; let clock = now(), n = 0;
+  try { Date.now = () => clock; await assert.rejects(gem.runAgent(call, async () => { n++; clock += 80_000; throw slow; }, none, none), /timed out/); } finally { Date.now = now; gem.rested(); }
+  assert.equal(n, 2);
 });

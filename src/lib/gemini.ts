@@ -14,26 +14,28 @@ export const rested = () => RESTING.clear();
 /** Lets the file being read say why nothing is moving, for example while waiting for Gemini's limit. */
 export const waits = new AsyncLocalStorage<(note: string | null) => Promise<void>>();
 /** The usual number of times an agent may go and look things up. After that it has to answer from what it has. */
-const MAX_LOOKUPS = 6, RETRY_MS = 4_000, ROUND_MS = 20_000, TIMEOUT_MS = 90_000;
+const MAX_LOOKUPS = 6, RETRY_MS = 4_000, ROUND_MS = 20_000;
+/** How long one request may take, and how long one agent may go on starting new ones. A slow model is left for the next one, not asked again. */
+const SLOW_MS = 40_000, AGENT_MS = 150_000;
 
 export type Tool = { name: string; description: string; input: z.ZodType; run: (input: any) => unknown };
 export const defineTool = <T,>(name: string, description: string, input: z.ZodType<T>, run: (input: T) => unknown): Tool => ({ name, description, input, run });
 export type OnTool = (name: string, input: unknown, result: unknown) => Promise<void>;
-export type AgentCall<T> = { system: string; user: string; output: z.ZodType<T>; tools?: Tool[]; onTool?: OnTool; maxOutput?: number; maxLookups?: number; /** Says what is wrong with an answer that has the right form. The agent gets one chance to put it right. */ review?: (data: T) => string | null };
+export type AgentCall<T> = { system: string; user: string; output: z.ZodType<T>; tools?: Tool[]; onTool?: OnTool; maxOutput?: number; maxLookups?: number; slowMs?: number; /** Says what is wrong with an answer that has the right form. The agent gets one chance to put it right. */ review?: (data: T) => string | null };
 export type AgentReply<T> = { data: T; model: string; inputTokens: number; outputTokens: number; apiCalls: number; toolCalls: number };
 
 export type Request = Interactions.InteractionCreateParams.CreateModelInteractionParamsNonStreaming;
 export type Reply = Pick<Interactions.Interaction, "status" | "steps" | "output_text" | "usage"> & { model?: string };
 /** Sends one request. Tests pass their own, so the loop, limits and checks can be tested without a network. */
-export type Send = (request: Request) => Promise<Reply>;
+export type Send = (request: Request, timeoutMs: number) => Promise<Reply>;
 
 /** True until there is a Gemini key. Pages show a notice while it is. */
 export const sampleMode = () => !process.env.GEMINI_API_KEY;
 let client: GoogleGenAI | undefined;
-const sendToGemini: Send = async (request) => {
+const sendToGemini: Send = async (request, timeout) => {
   if (sampleMode()) { await new Promise((r) => setTimeout(r, 500)); return sampleReply(request, true) as unknown as Reply; }
   client ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-  return (await client.interactions.create(request, { timeout: TIMEOUT_MS, maxRetries: 0 })) as Reply;
+  return (await client.interactions.create(request, { timeout, maxRetries: 0 })) as Reply;
 };
 
 /** Gemini accepts a subset of JSON Schema. Zod adds a few keywords outside it, so they are removed. The Zod schema still checks the reply in full. */
@@ -59,8 +61,9 @@ export function explain(e: unknown): string {
 export class NoKeyError extends Error {}
 /** Gemini replied, but not with something we can use. The message is written for the person at the desk. */
 export class AnswerError extends Error { constructor(said: string, readonly detail = "") { super(said); } }
+const tooSlow = (e: unknown) => statusOf(e) === undefined && /time(d )?out/i.test(`${(e as Error)?.name} ${(e as Error)?.message}`);
 /** Worth another try: rate limits, server faults and dropped connections. A bad request or a bad key is not. */
-const canRetry = (e: unknown) => { const s = statusOf(e); return !(e instanceof QuotaError) && (s === 429 || (s !== undefined && s >= 500) || /timeout|network|connection|fetch failed/i.test(String((e as Error)?.name) + String((e as Error)?.message))); };
+const canRetry = (e: unknown) => { const s = statusOf(e); return !(e instanceof QuotaError) && (s === 429 || (s !== undefined && s >= 500) || tooSlow(e) || /network|connection|fetch failed/i.test(String((e as Error)?.name) + String((e as Error)?.message))); };
 const waitFor = (e: unknown) => { const said = /retry in ([\d.]+)s/i.exec(String((e as Error)?.message))?.[1]; return Math.min(said ? Number(said) * 1000 + 500 : RETRY_MS * (0.8 + Math.random() * 0.4), 60_000); };
 /** Waiting a few seconds does not help once a whole day's quota is used. */
 const usedUp = (e: unknown) => statusOf(e) === 429 && /per ?day/i.test(String((e as Error)?.message));
@@ -73,11 +76,13 @@ type Total = Omit<AgentReply<unknown>, "data">;
  */
 export async function runAgent<T>(call: AgentCall<T>, send: Send = sendToGemini, slot: typeof takeSlot = sampleMode() ? async () => {} : takeSlot, pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<AgentReply<T>> {
   const total: Total = { model: MODEL, inputTokens: 0, outputTokens: 0, apiCalls: 0, toolCalls: 0 }, all = [MODEL, ...FALLBACK], rested = all.filter((m) => (RESTING.get(m) ?? 0) < Date.now()), models = rested.length ? rested : all;
+  const t0 = Date.now();
   let first: unknown;
   const out = new Set<string>();
   // Moving on early is quicker than waiting for a busy model. If every model is busy, there is one more round after a pause.
   for (const round of [1, 2]) for (const [i, model] of models.entries()) {
     if (out.has(model)) continue;
+    if (first && Date.now() - t0 > AGENT_MS) throw first;
     if (round === 2 && i === models.findIndex((m) => !out.has(m))) { await waits.getStore()?.(`Every model is busy. Trying again in ${ROUND_MS / 1000} seconds.`); await pause(ROUND_MS); }
     try { return { data: await converse(call, model, total, round === 1 ? 2 : 1, { send, slot, pause }), ...total }; } catch (e) {
       first ??= e;
@@ -87,7 +92,7 @@ export async function runAgent<T>(call: AgentCall<T>, send: Send = sendToGemini,
       if (poor || absent || usedUp(e)) out.add(model);
       if (!poor) RESTING.set(model, Date.now() + REST_MS);
       const next = models.slice(i + 1).find((m) => !out.has(m));
-      if (next) await waits.getStore()?.(`${model} ${poor ? "gave no usable answer" : "is busy"}. Carrying on with ${next}.`);
+      if (next) await waits.getStore()?.(`${model} ${poor ? "gave no usable answer" : tooSlow(e) ? "is too slow" : "is busy"}. Carrying on with ${next}.`);
     }
   }
   throw first;
@@ -113,9 +118,10 @@ async function converse<T>(call: AgentCall<T>, model: string, total: Total, trie
     for (let attempt = 0; !reply; attempt++) {
       await slot(undefined, (ms) => waits.getStore()?.(`Waiting for our limit on requests a minute. Carrying on in about ${Math.ceil(ms / 1000)} seconds.`));
       total.apiCalls++;
-      try { reply = await send(request); } catch (e) {
-        if (!canRetry(e) || attempt + 1 >= tries || usedUp(e)) throw e;
+      try { reply = await send(request, call.slowMs ?? SLOW_MS); } catch (e) {
+        if (!canRetry(e) || attempt + 1 >= tries || usedUp(e) || tooSlow(e)) throw e;
         const ms = waitFor(e);
+        if (ms > 10_000) throw e; // another model is quicker than a long wait
         await waits.getStore()?.(`${statusOf(e) === 429 ? "Gemini asked us to slow down" : "Gemini is busy"}. Trying again in ${Math.ceil(ms / 1000)} seconds.`);
         await pause(ms);
       }

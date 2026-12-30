@@ -35,7 +35,7 @@ export const IntakeOutput = z.object({
 
 export async function intakeAgent(docs: Doc[]) {
   const t0 = Date.now();
-  const r = await runAgent({ system: INTAKE_PROMPT, user: `${renderDocs(docs)}\n\nExtract the facts.`, output: IntakeOutput, maxOutput: 32_000 });
+  const r = await runAgent({ system: INTAKE_PROMPT, user: `${renderDocs(docs)}\n\nExtract the facts.`, output: IntakeOutput, maxOutput: 32_000, slowMs: 75_000 });
   return { ...checkIntake(r.data, docs), stage: stageInfo("intake", INTAKE_PROMPT, r, t0) };
 }
 

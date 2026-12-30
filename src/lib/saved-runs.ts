@@ -8,7 +8,8 @@ import path from "node:path";
 import { sha256 } from "./documents";
 import type { RunResult } from "./domain";
 
-const DIR = path.join(process.cwd(), "samples", "saved-runs");
+/** Tests set their own folder, so they never depend on, or change, the real saved runs. */
+const DIR = path.resolve(process.env.SAVED_RUNS_DIR ?? "samples/saved-runs");
 export type SavedRun = { insured: string; readAt: string; models: string[]; documents: { ref: string; filename: string; sha256: string }[]; prompts: { hash: string; stage: string; body: string }[]; result: RunResult };
 type Print = { ref: string; sha256: string };
 const nameOf = (docs: Print[]) => sha256([...docs].sort((a, b) => a.ref.localeCompare(b.ref, "en", { numeric: true })).map((d) => `${d.ref} ${d.sha256}`).join("\n")).slice(0, 16);

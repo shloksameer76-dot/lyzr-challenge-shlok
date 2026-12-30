@@ -158,10 +158,19 @@ export function allowedActions(checks: Check[], findings: Finding[] = []): Actio
   const has = (r: Check["result"]) => checks.some((c) => c.result === r);
   if (has("decline")) return ["decline"];
   if (has("missing") || has("conflict")) return ["ask_broker", "refer"];
-  const found = findings.some((f) => f.severity !== "info" && f.sources.some((x) => FOUND_BY_AGENT.includes(x)));
+  const found = findings.some((f) => f.sources.some((x) => x === "G-13" || (f.severity !== "info" && FOUND_BY_AGENT.includes(x))));
   if (found) return ["refer", "ask_broker"];
   if (has("refer")) return ["refer"];
   return ["quote", "refer"];
+}
+
+/** The guide entries that our own records bring into play. The agent judges whether a record is the same business. What follows from that is not left to it. */
+export function guideFor(cited: string[], records: RecordHit[], facts: Fact[], broker: string): string[] {
+  const hits = records.filter((r) => cited.includes(r.ref));
+  return [
+    ...(hits.some((r) => r.kind === "submission" && /\. Open\b/.test(r.body) && !r.title.toLowerCase().includes(broker.toLowerCase())) ? ["G-13"] : []),
+    ...(hits.some((r) => r.kind === "policy" && /cancelled|non-renewed/i.test(r.body)) && bestFact(facts, "prior_cancellation")?.norm === "no" ? ["G-14"] : []),
+  ];
 }
 
 export const guidelineHit = (id: string): RecordHit | undefined => {
