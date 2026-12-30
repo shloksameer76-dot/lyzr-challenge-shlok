@@ -58,6 +58,8 @@ export function gapsOf(r: RunResult): Gap {
   const unread = r.unreadable ?? [], conflict = conf.map((c) => `${FACTS[c.key].label.toLowerCase()}${at(facts, c.location)}`), serious = r.findings.find((f) => f.severity === "serious");
   const n = missing.length + conflict.length + unread.length;
   const titles = [...conflict.map((c) => `The documents disagree about ${c}`), ...unread.map((u) => `${u} can’t be read`), ...missing.map(cap)];
+  // Every detail can be there and a question still be open, for example who represents the client.
+  if (!titles.length && r.recommendation?.action === "ask_broker") return { n, settle: 0, title: (serious?.title ?? r.recommendation.questions.find((q) => q.blocks_decision)?.question ?? r.recommendation.headline).replace(/\.$/, ""), note: "Every detail is here, but this has to be answered first." };
   if (!titles.length) return { n, settle: 0, title: "Nothing", note: serious ? `${serious.title.replace(/\.$/, "")}.` : "" };
   return { n, settle: conf.length, title: titles[0], note: titles.length > 1 ? `Also missing: ${list([...missing.slice(conflict.length || unread.length ? 0 : 1)]) || titles[1]}.` : serious ? `${serious.title.replace(/\.$/, "")}.` : "" };
 }
@@ -65,6 +67,7 @@ export function gapsOf(r: RunResult): Gap {
 function gapLine(r: RunResult, replied: boolean, first: string): string {
   const g = gapsOf(r), serious = r.findings.find((f) => f.severity === "serious"), extra = serious ? ` ${serious.title.replace(/\.$/, "")}.` : "";
   if (g.settle && replied) return `${first} replied. ${g.title}, so choose the right answer.`;
+  if (!g.n && r.recommendation?.action === "ask_broker") return `${replied ? `${first} replied. ` : ""}${g.title}. ${g.note}`;
   if (!g.n) return `${replied ? `${first} replied. ` : ""}Nothing is missing${replied ? " now" : ""}.${extra}`;
   const miss = g.title.startsWith("The documents") ? `${g.title}. ${g.note}` : `Missing: ${lower(g.title)}${g.note.startsWith("Also missing: ") ? `, ${g.note.slice(14).replace(/\.$/, "")}` : ""}.`;
   return miss.trim() + (g.note.includes(extra.trim()) ? "" : extra);

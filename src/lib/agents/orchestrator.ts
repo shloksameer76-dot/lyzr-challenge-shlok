@@ -83,7 +83,7 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
     if (stage === "verification") {
       const looked = (who: Actor) => (tool: string, input: unknown, found: unknown) => tx((t) => append(t, submissionId, who, "looked_up", LOOKUP[tool]?.(input as any) ?? tool, { version: run.version, tool, input, found }));
       const v = await verificationAgent(result, s.broker, docs, looked(agent("verification")), looked(SYSTEM));
-      await save(v.stage, "risk", { findings: v.findings, records: v.records }, v.findings.length ? `Checked our records and raised ${v.findings.length} ${v.findings.length === 1 ? "point" : "points"}` : "Checked our records and found nothing of concern");
+      await save(v.stage, "risk", { findings: v.findings, records: v.records, notes: v.notes }, v.findings.length ? `Checked our records and raised ${v.findings.length} ${v.findings.length === 1 ? "point" : "points"}` : "Checked our records and found nothing of concern");
       findings = v.findings; records = v.records;
     }
     if (stage === "risk") {
@@ -123,7 +123,7 @@ export async function applySaved(submissionId: string, by: Actor) {
   if (!saved) throw new UserError("There is no saved run of these documents.");
   await nameIt(submissionId, saved.result.facts);
   const { checks: _, ...rest } = saved.result, checks = applyGuidelines({ ...rest, today: new Date() });
-  const result: RunResult = { ...rest, checks, guidelineVersion: GUIDELINE_VERSION, saved: { readAt: saved.readAt }, recommendation: rest.recommendation && holdToRules(rest.recommendation, checks) };
+  const result: RunResult = { ...rest, checks, guidelineVersion: GUIDELINE_VERSION, saved: { readAt: saved.readAt }, recommendation: rest.recommendation && holdToRules(rest.recommendation, checks, rest.findings, rest.facts) };
   await tx(async (t) => {
     const [s] = await t<{ status: any }>("select status from submissions where id = $1 for update", [submissionId]);
     if (!s || isClosed(s.status)) throw new UserError("This submission has been decided. It can no longer be changed.");

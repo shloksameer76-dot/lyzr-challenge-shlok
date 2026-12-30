@@ -2,7 +2,7 @@
  * Tarnfield's appetite guide (a stand-in written for this product) and the code that applies them.
  * Anything with a number or a limit is decided here, in code, and never by a model.
  */
-import { FACTS, FACT_KEYS, type Check, type Fact, type FactKey, type Loss, type Premium, type RecordHit } from "./domain";
+import { FACTS, FACT_KEYS, type Action, type Check, type Fact, type FactKey, type Finding, type Loss, type Premium, type RecordHit } from "./domain";
 import { hazardFor } from "../standins/policy-system";
 
 export const GUIDELINE_VERSION = "2026.3";
@@ -115,7 +115,10 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
     const zone = hz?.flood_zone ?? said?.norm;
     if (!zone) { if (address) add("G-05", "missing", `No flood zone found for ${address.value}.`, [address]); continue; }
     const differs = hz && said?.norm && hz.flood_zone !== said.norm;
-    add("G-05", /^[AV]/i.test(zone) ? "decline" : "pass", `Flood zone ${zone}${at(l)}${hz ? " from the hazard service" : " as given by the broker"}.${differs ? ` The submission says ${said!.norm}.` : ""}`, [address, said, hz?.ref]);
+    // A decline has to rest on something we are sure of. If the address or the zone could not be matched to a document, it is confirmed first.
+    const basis = hz ? address! : said!, sure = basis.verified || !!basis.enteredBy, outside = /^[AV]/i.test(zone);
+    if (outside && !sure) { add("G-05", "missing", `Flood zone ${zone} would be outside appetite${at(l)}, but the ${hz ? "address" : "zone"} could not be matched to a document. Confirm it first.`, [address, said, hz?.ref]); continue; }
+    add("G-05", outside ? "decline" : "pass", `Flood zone ${zone}${at(l)}${hz ? " from the hazard service" : " as given by the broker"}.${differs ? ` The submission says ${said!.norm}.` : ""}`, [address, said, hz?.ref]);
   }
 
   const ls = lossSummary(losses, premiums);
@@ -144,13 +147,21 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
   return checks;
 }
 
-/** What the checks still allow. The recommendation can be more cautious than this, never less. */
-export function allowedActions(checks: Check[]): ("quote" | "refer" | "decline" | "ask_broker")[] {
+/** Guide entries that take judgement to find, so an agent finds them. Each rules out a quote, and leaves a referral or a question to the broker. */
+const FOUND_BY_AGENT = ["G-13", "G-14", "G-15"];
+/**
+ * What the agents may suggest. The guide settles this wherever it is clear, and the agent chooses only where it is not.
+ * A decline in the guide is a decline. Asking the broker first needs something the guide calls missing, contradictory or in need of an answer.
+ * This limits the agents. A person can still refer, ask or decline as they see fit.
+ */
+export function allowedActions(checks: Check[], findings: Finding[] = []): Action[] {
   const has = (r: Check["result"]) => checks.some((c) => c.result === r);
-  if (has("decline")) return ["decline", "refer", "ask_broker"];
-  if (has("missing") || has("conflict")) return ["ask_broker", "refer", "decline"];
-  if (has("refer")) return ["refer", "decline", "ask_broker"];
-  return ["quote", "refer", "decline", "ask_broker"];
+  if (has("decline")) return ["decline"];
+  if (has("missing") || has("conflict")) return ["ask_broker", "refer"];
+  const found = findings.some((f) => f.severity !== "info" && f.sources.some((x) => FOUND_BY_AGENT.includes(x)));
+  if (found) return ["refer", "ask_broker"];
+  if (has("refer")) return ["refer"];
+  return ["quote", "refer"];
 }
 
 export const guidelineHit = (id: string): RecordHit | undefined => {

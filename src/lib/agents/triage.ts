@@ -1,7 +1,8 @@
 /** Triage Agent: recommends one next step and drafts the broker email. A person decides. */
 import { z } from "zod";
-import { ACTION_LABEL, FACTS, type Check, type Finding, type Recommendation, type RecordHit, type RiskFactor } from "../domain";
-import { allowedActions, conflictsIn } from "../guidelines";
+import { ACTION_LABEL, FACTS, type Check, type Fact, type Finding, type Recommendation, type RecordHit, type RiskFactor } from "../domain";
+import { allowedActions, conflictsIn, missingFacts } from "../guidelines";
+import { placeName } from "../schedule";
 import { runAgent } from "../gemini";
 import { COMMON, describe, describeFindings, idsOf, keepKnown, stageInfo, type FileState } from "./shared";
 
@@ -12,7 +13,9 @@ You are the Triage Agent. Weigh the facts, the rule results, the findings and th
 - ask_broker: information is missing or contradictory, and the answer could change the decision.
 - refer: needs someone with higher authority, or the guide says refer.
 - decline: outside the appetite guide.
-You are told which actions the rules still allow. Choose one of those.
+You are told which actions the appetite guide leaves open. Choose one of those, and say in the headline which rule or fact decides it.
+If something useful to know does not decide the next step, put it in questions with blocks_decision false. It is not a reason to ask the broker first.
+If evidence could change a decline, such as a survey, say so in a counterpoint.
 
 Output
 - headline: one sentence, at most 15 words, that says what to do and the main reason.
@@ -33,6 +36,7 @@ export const TriageOutput = z.object({
 export async function triageAgent(state: FileState, findings: Finding[], risk: { summary: string; factors: RiskFactor[] }, records: RecordHit[], who: { broker: string; contact: string; subject: string }) {
   const t0 = Date.now();
   const conflicts = conflictsIn(state.facts).map((c) => FACTS[c.key].label).join(", ") || "none";
+  const allowed = allowedActions(state.checks, findings);
   const user = `Broker: ${who.broker}. Contact: ${who.contact}. Email subject: ${who.subject}
 
 ${describe(state)}
@@ -45,21 +49,28 @@ ${risk.factors.map((f) => `${f.id} ${f.effect} risk, ${f.weight}: ${f.title}. ${
 ${records.map((r) => `${r.ref} ${r.title}. ${r.body}`).join("\n") || "none"}
 </records>
 Facts in conflict: ${conflicts}
-Actions the rules still allow: ${allowedActions(state.checks).join(", ")}
+Actions the rules still allow: ${allowed.join(", ")}
 
 Write the recommendation.`;
-  const r = await runAgent({ system: TRIAGE_PROMPT, user, output: TriageOutput });
+  const r = await runAgent({ system: TRIAGE_PROMPT, user, output: TriageOutput,
+    review: (d) => allowed.includes(d.action) ? null : `The appetite guide does not leave "${d.action}" open here. Choose from: ${allowed.join(", ")}. Rewrite every part to fit that choice.` });
   const known = new Set([...idsOf(state), ...findings.map((f) => f.id), ...risk.factors.map((f) => f.id), ...records.map((x) => x.ref)]);
   const check = (x: z.infer<typeof reason>) => { const sources = keepKnown(x.sources, known); return { text: x.text, sources, ...(sources.length ? {} : { unsupported: true }) }; };
-  const recommendation = holdToRules({ ...r.data, reasons: r.data.reasons.map(check), counterpoints: r.data.counterpoints.map(check) }, state.checks);
+  const recommendation = holdToRules({ ...r.data, reasons: r.data.reasons.map(check), counterpoints: r.data.counterpoints.map(check) }, state.checks, findings, state.facts);
   return { recommendation, stage: stageInfo("triage", TRIAGE_PROMPT, r, t0) };
 }
 
-/** The agent cannot talk its way past a rule. If it picks an action the checks rule out, the next step becomes the most cautious allowed one. */
-export function holdToRules(rec: Recommendation, checks: Check[]): Recommendation {
-  const allowed = allowedActions(checks);
+/**
+ * The agent cannot talk its way past the guide. If it still picks a step the guide does not leave open, code takes the first one that is,
+ * and writes the reasons from the checks, so that the reasons on the record fit the step.
+ */
+export function holdToRules(rec: Recommendation, checks: Check[], findings: Finding[] = [], facts: Fact[] = []): Recommendation {
+  const allowed = allowedActions(checks, findings);
   if (allowed.includes(rec.action)) return rec;
-  const to = allowed[0];
-  const why = checks.filter((c) => c.result !== "pass").map((c) => `${c.id} ${c.title}`).join(", ");
-  return { ...rec, action: to, headline: `${ACTION_LABEL[to]}. The appetite guide does not allow a ${rec.action} here.`, adjusted: { from: rec.action, why } };
+  const to = allowed[0], result = { decline: ["decline"], ask_broker: ["missing", "conflict"], refer: ["refer"], quote: [] as string[] }[to], bad = checks.filter((c) => result.includes(c.result)), found = to === "refer" && !bad.length ? findings.filter((f) => f.severity !== "info") : [];
+  const names = [...new Set([...bad.map((c) => c.title.toLowerCase()), ...found.map((f) => f.title.toLowerCase())])], why = names.join(", ") || "no open points";
+  const reasons = [...bad.map((c) => ({ text: c.detail, sources: [c.id] })), ...found.map((f) => ({ text: `${f.title}. ${f.detail}`, sources: [f.id] }))].slice(0, 5);
+  const at = (l: number) => (l ? ` at ${placeName(facts, l)}` : ""), asks = to !== "ask_broker" ? [] : rec.questions.length ? rec.questions : [...missingFacts(facts).map((m) => `${FACTS[m.key].label}${at(m.location)}`), ...conflictsIn(facts).map((c) => `${FACTS[c.key].label}${at(c.location)}, where the documents differ`), ...checks.filter((c) => c.id === "G-07" && c.result === "missing").map(() => "A loss run that covers five years and is dated within the last 90 days")].map((question) => ({ question, why: "It is needed before a quote.", blocks_decision: true }));
+  const email = to !== "ask_broker" ? { subject: "", body: "" } : rec.broker_email.body.trim() ? rec.broker_email : { subject: "A few details we need", body: `Hello,\n\nThank you for this submission. Could you send us the following?\n\n${asks.map((x, i) => `${i + 1}. ${x.question}`).join("\n")}\n\nTarnfield Underwriting` };
+  return { ...rec, action: to, headline: `${ACTION_LABEL[to]}. The appetite guide settles this: ${why}.`, reasons: reasons.length ? reasons : rec.reasons, questions: asks, broker_email: email, adjusted: { from: rec.action, why } };
 }

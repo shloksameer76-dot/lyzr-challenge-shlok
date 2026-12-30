@@ -97,7 +97,7 @@ function change(user: User, news: Ev[], find: (id: string) => Row): Card[] {
     const r = find(e.id); if (!r) continue;
     const go = r.decided ? `/records/${r.id}` : href(r), who = e.actor.split(" ")[0];
     if (e.type === "reminded" && r.holder === user.id && r.nudged) one(e, ["Reminder", r.insured, `${who} asked you to look at it`, go]);
-    if (e.type === "reply_added" && user.role === "assistant" && r.holder === user.id) one(e, ["New reply", `${r.contact}, about ${short(r)}`, r.gap.n ? r.gap.title : "Nothing is missing now", go]);
+    if (e.type === "reply_added" && user.role === "assistant" && r.holder === user.id) one(e, ["New reply", `${r.contact}, about ${short(r)}`, r.gap.n || r.asks ? r.gap.title : "Nothing is missing now", go]);
     if (e.type === "decided" && user.role === "senior" && e.decision === "refer" && r.holder === user.id) one(e, ["Referred to you", r.insured, `${who} asked for your decision. ${r.why.replace(/\.$/, "")}`, go]);
     if (e.type === "decided" && user.role === "underwriter" && r.decided) one(e, [`${DONE[r.decided.act]} by ${who}`, r.insured, "The record has the reason", go]);
   }

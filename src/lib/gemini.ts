@@ -19,7 +19,7 @@ const MAX_LOOKUPS = 6, RETRY_MS = 4_000, ROUND_MS = 20_000, TIMEOUT_MS = 90_000;
 export type Tool = { name: string; description: string; input: z.ZodType; run: (input: any) => unknown };
 export const defineTool = <T,>(name: string, description: string, input: z.ZodType<T>, run: (input: T) => unknown): Tool => ({ name, description, input, run });
 export type OnTool = (name: string, input: unknown, result: unknown) => Promise<void>;
-export type AgentCall<T> = { system: string; user: string; output: z.ZodType<T>; tools?: Tool[]; onTool?: OnTool; maxOutput?: number; maxLookups?: number };
+export type AgentCall<T> = { system: string; user: string; output: z.ZodType<T>; tools?: Tool[]; onTool?: OnTool; maxOutput?: number; maxLookups?: number; /** Says what is wrong with an answer that has the right form. The agent gets one chance to put it right. */ review?: (data: T) => string | null };
 export type AgentReply<T> = { data: T; model: string; inputTokens: number; outputTokens: number; apiCalls: number; toolCalls: number };
 
 export type Request = Interactions.InteractionCreateParams.CreateModelInteractionParamsNonStreaming;
@@ -99,7 +99,7 @@ export async function runAgent<T>(call: AgentCall<T>, send: Send = sendToGemini,
  */
 async function converse<T>(call: AgentCall<T>, model: string, total: Total, tries: number, { send, slot, pause }: Deps): Promise<T> {
   const history: Interactions.Step[] = [{ type: "user_input", content: [{ type: "text", text: call.user }] }];
-  let repairs = 0;
+  let repairs = 0, reviewed = false;
 
   for (let lookups = 0, closed = false; ; ) {
     const tools = call.tools?.length && !closed ? call.tools : undefined;
@@ -140,7 +140,12 @@ async function converse<T>(call: AgentCall<T>, model: string, total: Total, trie
     }
     if (reply.status !== "completed") throw new AnswerError(reply.status === "incomplete" ? "Gemini's answer was cut off before the end." : "Gemini stopped before it had finished.", String(reply.status));
     const parsed = parseJson(call.output, reply.output_text ?? "");
-    if (parsed.ok) return parsed.data;
+    const wrong = parsed.ok && !reviewed ? (call.review?.(parsed.data) ?? null) : null;
+    if (parsed.ok && !wrong) return parsed.data;
+    if (parsed.ok) {
+      reviewed = closed = true; history.push({ type: "user_input", content: [{ type: "text", text: `${wrong} Send the full corrected JSON.` }] });
+      continue;
+    }
     if (repairs++ >= 1) throw new AnswerError("Gemini answered twice in a form we could not use.", parsed.error);
     closed = true;
     history.push({ type: "user_input", content: [{ type: "text", text: `That answer did not match the required format: ${parsed.error}. Send the full corrected JSON.` }] });

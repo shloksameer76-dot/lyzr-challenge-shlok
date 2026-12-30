@@ -32,7 +32,7 @@ Drop the four files in `samples/to-add/alder-creek-brewing/` onto Home. When the
 | Intake | Reads every document into facts, each with its line and exact words | Checks that the words are really on that line. Anything else is marked |
 | Verification | Judges what our own records say about this business, and searches again for former or related names | Looks up the name, each address, the broker and the hazards first. Removes sources that do not exist, and completes the ones a contradiction needs |
 | Risk | Names what makes this business better or worse than its peers | Drops any factor without evidence |
-| Triage | Suggests one next step and drafts the broker email | Cannot suggest a step that the appetite guide rules out |
+| Triage | Suggests one next step and drafts the broker email | Allows only the steps the appetite guide leaves open. A clear decline is always suggested as a decline |
 | Intelligence | Answers questions about the open submissions | Answers link to their sources |
 
 The appetite guide is applied by code, never by a model. The agents suggest. Only an underwriter can quote, decline or refer.

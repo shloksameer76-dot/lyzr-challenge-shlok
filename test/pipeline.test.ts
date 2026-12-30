@@ -45,6 +45,36 @@ test("an agent cannot recommend what the rules forbid", async () => {
   const out = holdToRules(rec as any, [{ id: "G-05", title: "Flood", result: "decline", detail: "", sources: [] }]);
   assert.equal(out.action, "decline"); assert.equal(out.adjusted!.from, "quote");
 });
+test("where the guide is clear, code settles the suggestion", async () => {
+  const { holdToRules } = await import("../src/lib/agents/triage"), { applyGuidelines, allowedActions } = guide;
+  const { r } = await read("Lakefront"), ask = { ...r.recommendation!, action: "ask_broker" as const, broker_email: { subject: "s", body: "b" } };
+  assert.equal(r.recommendation!.action, "decline"); assert.deepEqual(allowedActions(r.checks), ["decline"]);
+  const held = holdToRules(ask, r.checks, r.findings, r.facts); assert.deepEqual([held.action, held.reasons[0].sources, held.broker_email.body, held.questions.length], ["decline", ["G-05"], "", 0]);
+  // An address nobody could match to a document is not enough for a decline.
+  const loose = applyGuidelines({ ...r, facts: r.facts.map((f) => (f.key === "address" ? { ...f, verified: false } : f)), today: new Date() }), g05 = loose.find((c) => c.id === "G-05")!;
+  assert.equal(g05.result, "missing"); assert.match(g05.detail, /could not be matched/); assert.equal(allowedActions(loose)[0], "ask_broker");
+  // With nothing missing, asking the broker first is not open. A second broker or an undisclosed cancellation rules out a quote, and may be asked about.
+  const k = (await read("Kessler")).r; assert.ok(k.checks.every((c) => c.result === "pass"));
+  assert.deepEqual(allowedActions(k.checks), ["quote", "refer"]); assert.deepEqual(allowedActions(k.checks, k.findings), ["refer", "ask_broker"]);
+  assert.equal(holdToRules(ask, k.checks, k.findings, k.facts).action, "ask_broker"); assert.equal(holdToRules(ask, k.checks, [], k.facts).action, "quote");
+  assert.equal(holdToRules({ ...ask, action: "quote" }, k.checks, k.findings, k.facts).action, "refer");
+  const { gapsOf } = await import("../src/lib/view"), open = gapsOf({ ...k, recommendation: { ...k.recommendation!, action: "ask_broker" } }); assert.equal(open.title, "Another broker already has this business"); assert.equal(gapsOf(k).title, "Nothing");
+  // If code has to ask the broker, there is something to send.
+  const d = (await read("Marrow")).r, sent = holdToRules({ ...ask, action: "quote", questions: [], broker_email: { subject: "", body: "" } }, d.checks, d.findings, d.facts);
+  assert.equal(sent.action, "ask_broker"); assert.match(sent.broker_email.body, /1\. .+\n2\. /);
+});
+test("an answer that breaks a rule is sent back once", async () => {
+  const { z } = await import("zod"), none = async () => {}; let n = 0;
+  const r = await gem.runAgent({ system: "s", user: "u", output: z.object({ a: z.string() }), review: (d: { a: string }) => (d.a === "good" ? null : "That is not open.") }, async () => ({ status: "completed", output_text: JSON.stringify({ a: ++n === 1 ? "bad" : "good" }), steps: [] }) as any, none, none);
+  assert.deepEqual([r.data.a, n], ["good", 2]);
+});
+test("a finding can rest on a line that no detail covers", async () => {
+  const { verificationAgent } = await import("../src/lib/agents/verification"); const x = await id("Lakefront"), { r } = { r: (await subs.getRun(x))!.result }, docs = await subs.getDocs(x);
+  const doc = docs.find((d) => d.lines.some((l) => /90 metres/.test(l.text)))!, line = doc.lines.find((l) => /90 metres/.test(l.text))!;
+  fake.finding = { severity: "attention", title: "Close to the lake", detail: "The site is 90 metres from the shore.", sources: [`${doc.ref}:${line.n}`] };
+  try { const v = await verificationAgent(r, "Westmere", docs), note = v.notes.find((q) => q.line === line.n && q.doc === doc.ref)!; assert.equal(note.quote, line.text); assert.ok(v.findings[0].sources.includes(note.id)); }
+  finally { fake.finding = undefined; }
+});
 test("Delmar: ask, reply, settle, refer, decide, with a full record", async () => {
   const { id: x, r } = await read("Delmar");
   assert.equal(guide.totalInsuredValue(r.facts).total, 18_400_000);
