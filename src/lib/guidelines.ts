@@ -96,7 +96,8 @@ export function lossSummary(losses: Loss[], premiums: Premium[]) {
   return { incurred, premium, ratio: premium > 0 ? incurred / premium : undefined, years: new Set(premiums.map((p) => p.period.trim())).size };
 }
 
-export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums: Premium[]; today: Date; unreadable?: string[]; replied?: string[] }): Check[] {
+export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums: Premium[]; today: Date; unreadable?: string[]; replied?: string[]; /** Only for trying out a new limit. */ limits?: typeof LIMITS }): Check[] {
+  const L = input.limits ?? LIMITS;
   const { losses, premiums, today } = input, facts = input.facts.filter(usable);
   const locs = locationsOf(input.facts);
   const checks: Check[] = [];
@@ -119,7 +120,7 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
 
   const tiv = totalInsuredValue(facts);
   const unsummed = locs.reduce((n, l) => n + waits(["building_value", "contents_value", "bi_value"], l).length, 0);
-  if (tiv.used.length) add("G-02", tiv.total > LIMITS.underwriterTiv ? "refer" : unsummed ? "unmatched" : "pass", `Total insured value is ${money(tiv.total)}${unsummed ? `, without ${unsummed === 1 ? "one amount that has" : `${unsummed} amounts that have`} to be checked first` : ""}. The underwriter limit is ${money(LIMITS.underwriterTiv)}.`, tiv.used);
+  if (tiv.used.length) add("G-02", tiv.total > L.underwriterTiv ? "refer" : unsummed ? "unmatched" : "pass", `Total insured value is ${money(tiv.total)}${unsummed ? `, without ${unsummed === 1 ? "one amount that has" : `${unsummed} amounts that have`} to be checked first` : ""}. The underwriter limit is ${money(L.underwriterTiv)}.`, tiv.used);
 
   const occupancy = bestFact(facts, "occupancy");
   const needsSprinklers = /storage|warehouse|manufactur|process|print|wood|machine|plant|brew|bottl/i.test(occupancy?.value ?? "");
@@ -128,14 +129,14 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
     const levels = (settled ? [settled] : s).map((f) => f.norm).filter(Boolean);
     if (!levels.length || num(area) === undefined || !occupancy) continue;
     const worst = levels.includes("none") ? "none" : levels.includes("partial") ? "partial" : "full";
-    const applies = needsSprinklers && num(area)! > LIMITS.sprinklerArea;
+    const applies = needsSprinklers && num(area)! > L.sprinklerArea;
     add("G-03", applies && worst !== "full" ? "refer" : "pass", `${num(area)!.toLocaleString("en-US")} sq ft with ${worst === "none" ? "no" : worst} sprinkler protection${at(l)}.${applies ? "" : " Full protection is not required for this size or use."}`, [area, ...(settled ? [settled] : s)]);
   }
   for (const l of locs) {
     const roof = bestFact(facts, "roof_year", l);
     if (num(roof) === undefined) continue;
     const age = today.getUTCFullYear() - num(roof)!;
-    add("G-04", age > LIMITS.roofAge ? "refer" : "pass", `Roof is ${age} years old${at(l)}.`, [roof]);
+    add("G-04", age > L.roofAge ? "refer" : "pass", `Roof is ${age} years old${at(l)}.`, [roof]);
   }
   for (const l of locs) {
     const address = bestFact(input.facts, "address", l), said = bestFact(input.facts, "flood_zone", l);
@@ -154,17 +155,17 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
   const ls = lossSummary(losses, premiums);
   const unsure = [...losses, ...premiums].filter((x) => !x.verified && !x.enteredBy);
   if (unsure.length) add("G-06", "unmatched", `${unsure.length === 1 ? "One amount" : `${unsure.length} amounts`} in the claims history could not be matched to the document, so the loss ratio can't be relied on. Check ${unsure.length === 1 ? "it" : "them"} first.`, unsure);
-  else if (ls.ratio !== undefined) add("G-06", ls.ratio > LIMITS.lossRatio ? "refer" : "pass", `${money(ls.incurred)} of losses against ${money(ls.premium)} of premium over ${ls.years} years is ${Math.round(ls.ratio * 100)}%.`, [...losses, ...premiums]);
+  else if (ls.ratio !== undefined) add("G-06", ls.ratio > L.lossRatio ? "refer" : "pass", `${money(ls.incurred)} of losses against ${money(ls.premium)} of premium over ${ls.years} years is ${Math.round(ls.ratio * 100)}%.`, [...losses, ...premiums]);
   const valued = bestFact(facts, "loss_run_valued");
   if (valued?.norm) {
     const days = Math.round((today.getTime() - Date.parse(valued.norm)) / 86_400_000);
-    const short = ls.years < LIMITS.lossYears, old = days > LIMITS.lossRunDays;
-    add("G-07", short || old ? "missing" : "pass", `Loss run covers ${ls.years} of ${LIMITS.lossYears} years and was valued ${days} days ago.`, [valued, ...premiums]);
-  } else if (waits(["loss_run_valued"]).length) add("G-07", ls.years < LIMITS.lossYears ? "missing" : "unmatched", `Loss run covers ${ls.years} of ${LIMITS.lossYears} years. Its date has to be checked against the document.`, [waits(["loss_run_valued"])[0].fact, ...premiums]);
+    const short = ls.years < L.lossYears, old = days > L.lossRunDays;
+    add("G-07", short || old ? "missing" : "pass", `Loss run covers ${ls.years} of ${L.lossYears} years and was valued ${days} days ago.`, [valued, ...premiums]);
+  } else if (waits(["loss_run_valued"]).length) add("G-07", ls.years < L.lossYears ? "missing" : "unmatched", `Loss run covers ${ls.years} of ${L.lossYears} years. Its date has to be checked against the document.`, [waits(["loss_run_valued"])[0].fact, ...premiums]);
   else add("G-07", "missing", "No dated loss run was supplied.");
 
   const nh3 = bestFact(facts, "ammonia_lb");
-  if (num(nh3) !== undefined) add("G-08", num(nh3)! > LIMITS.ammoniaLb ? "refer" : "pass", `Ammonia charge is ${num(nh3)!.toLocaleString("en-US")} lb.`, [nh3]);
+  if (num(nh3) !== undefined) add("G-08", num(nh3)! > L.ammoniaLb ? "refer" : "pass", `Ammonia charge is ${num(nh3)!.toLocaleString("en-US")} lb.`, [nh3]);
   const panels = bestFact(facts, "insulated_panels");
   if (panels?.norm) add("G-09", panels.norm === "yes" ? "refer" : "pass", panels.norm === "yes" ? "Combustible insulated panels are present." : "No combustible insulated panels.", [panels]);
   const cancelled = bestFact(facts, "prior_cancellation");

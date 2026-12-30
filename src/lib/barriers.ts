@@ -11,6 +11,8 @@ export type Way = { barriers: Barrier[]; /** True when the guide would leave a q
 const usd = (n: number) => "$" + Math.round(n).toLocaleString("en-US"), n0 = (n: number) => n.toLocaleString("en-US");
 const TITLE = (id: string) => GUIDELINES.find((g) => g.id === id)!.title;
 
+/** The point an agent raised under a rule that takes judgement to find. Every page that says what stands in the way asks this. */
+export const foundPoint = (r: Pick<RunResult, "findings">, id: string) => r.findings.find((f) => f.sources.includes(id) && (id === "G-13" || f.severity !== "info")) ?? (id === "G-15" ? r.findings.find((f) => f.severity !== "info" && /liability loss pattern/i.test(f.title)) : undefined);
 export function wayToQuote(r: RunResult, broker: string, today = new Date()): Way | null {
   if (r.recommendation?.action !== "refer" && r.recommendation?.action !== "decline") return null;
   const facts = r.facts, locs = locationsOf(facts), out: Barrier[] = [], assumed: Fact[] = [], dropped = new Set<string>();
@@ -41,9 +43,8 @@ export function wayToQuote(r: RunResult, broker: string, today = new Date()): Wa
   const g07 = r.checks.find((c) => c.id === "G-07" && c.result === "missing");
   if (g07) { add(g07, `A loss run that covers ${LIMITS.lossYears} years and is dated within the last ${LIMITS.lossRunDays} days.`); dropped.add("G-07"); }
   // These three are found by an agent, because they take judgement.
-  const found = (id: string) => r.findings.find((f) => f.sources.includes(id) && (id === "G-13" || f.severity !== "info"));
   const FOUND: [string, string][] = [["G-13", `A signed broker of record letter that names ${broker}.`], ["G-14", "A written explanation from the client of what our own records show. We ask without accusing anyone."], ["G-15", "Proof of what has been done about the cause of these claims, such as finished works and an inspection since."]];
-  for (const [id, change] of FOUND) { const f = found(id) ?? (id === "G-15" ? r.findings.find((x) => x.severity !== "info" && /liability loss pattern/i.test(x.title)) : undefined); if (f) out.push({ key: `${id}@0`, rule: id, title: TITLE(id), now: f.detail, change, sources: f.sources }); }
+  for (const [id, change] of FOUND) { const f = foundPoint(r, id); if (f) out.push({ key: `${id}@0`, rule: id, title: TITLE(id), now: f.detail, change, sources: f.sources }); }
   if (!out.length) return null;
 
   const then = applyGuidelines({ ...r, facts: [...facts.filter((f) => !assumed.some((a) => a.key === f.key && a.location === f.location)), ...assumed], losses, premiums, today }).filter((c) => !dropped.has(c.id) || c.result === "pass");

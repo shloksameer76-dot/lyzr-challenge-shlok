@@ -35,3 +35,7 @@ test("the agent's words are used only when they keep to the item", async () => {
   assert.deepEqual(await wordBarriers(items, answer([{ n: 1, text: "Send it and we will quote this at once." }])), { texts: [own(b)], model: null }); assert.deepEqual((await wordBarriers(items, answer([]))).texts, [own(b)]);
   assert.match(noteTo("Priya", "Delmar Print Works", [good]), /not an offer of cover/);
 });
+test("a new limit does not claim to open a file that an agent's point still holds up", async () => {
+  const { whatIf, readTry } = await import("../src/lib/what-if"), r = read("Benning", "refer"), row = { id: "x", reading: null, value: 1 } as unknown as import("../src/lib/view").Row;
+  const [c] = whatIf([row], () => r, readTry("lossRatio", "70")!, today).changes; assert.equal(c.then, "Pass"); assert.equal(c.opens, false); assert.deepEqual(c.still, ["Liability Loss Pattern"]);
+});

@@ -48,6 +48,14 @@ test("Home and the strip name the same next step, and each person has their own"
   assert.equal(steps[0].text, "Ask Priya about Delmar Print Works"); assert.equal(new Set(steps.map((x) => x.path)).size, 4);
   const only = rows.filter((r) => r.holder === "u3"); assert.deepEqual(nextStep(maya, only), { who: "u3", path: "/", text: "Carry on as Ingrid, with 1 to decide" }); assert.equal(nextStep(maya, []).text, "Nothing is waiting for anyone");
 });
+test("trying a new limit shows what would change, and changes nothing", async () => {
+  const { getDesk } = await import("../src/lib/desk"), { readTry, whatIf } = await import("../src/lib/what-if"), { LIMITS } = await import("../src/lib/guidelines"), { open, subs: all } = await getDesk(), was = JSON.stringify([all, LIMITS]);
+  const run = (rule: string, to: string) => whatIf(open, (id) => all.find((s) => s.id === id)?.result, readTry(rule, to)!), orrin = open.find((r) => r.insured.startsWith("Orrin"))!, more = run("underwriterTiv", "25");
+  assert.deepEqual(more.changes.map((c) => [c.r.id, c.was, c.then, c.opens]), [[orrin.id, "Refer", "Pass", false]]); assert.equal(more.value, orrin.value); assert.ok(more.changes[0].still.includes("Ammonia refrigeration"), "other rules still stand");
+  assert.equal(run("underwriterTiv", "20").changes.length, 0); const less = run("underwriterTiv", "10"); assert.deepEqual(less.changes.map((c) => c.r.id).sort(), open.filter((r) => r.value > 10e6 && r.value <= 20e6).map((r) => r.id).sort()); assert.ok(less.changes.every((c) => c.then === "Refer"));
+  assert.equal(readTry("underwriterTiv", "abc"), undefined); assert.equal(readTry("underwriterTiv", ""), undefined); assert.equal(readTry("lossYears", "3"), undefined); assert.equal(readTry("roofAge", "900"), undefined);
+  assert.equal(JSON.stringify([all, LIMITS]), was);
+});
 test("a file that opened from a saved run goes all the way to a sent decision", async () => {
   const id = (await subs.listSubmissions()).find((s) => s.insured.startsWith("Delmar"))!.id, version = async () => (await subs.getRun(id))!.version;
   await subs.askBroker(id, maya, "Two details", "Please confirm the year built and the sprinklers in Akron."); await subs.addSampleReply(id, maya);
