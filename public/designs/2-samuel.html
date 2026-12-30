@@ -1,0 +1,186 @@
+<!DOCTYPE html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=1280"><title>Task feed, Samuel’s</title><link rel=stylesheet href=style.css><style>main{overflow:auto;background:#fff}.top{background:var(--band);padding:30px 0 24px;border-bottom:1px solid var(--line)}.in{width:min(100% - 64px,1080px);margin:0 auto}.day{font-size:18px;line-height:26px;margin-top:8px;display:flex;gap:18px;align-items:center;justify-content:space-between}.hh{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:10px}.it+.hh{margin-top:30px}.hh a{font-size:13px}.drop{margin-top:18px;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 14px #0000000d;padding:11px 12px 11px 18px;display:flex;align-items:center;gap:12px;color:var(--mut)}.drop .btn{margin-left:auto;color:var(--ink)}
+.nums{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}.nums a{padding:18px 20px 16px;border-left:1px solid var(--line);color:var(--mut)}.nums a:first-child{border:0;padding-left:0}.nums b{display:block;font-size:26px;line-height:32px;font-weight:440;letter-spacing:-.03em;color:var(--ink);font-variant-numeric:tabular-nums}.nums a:hover span{text-decoration:underline;text-underline-offset:3px}.nums .hot b{color:var(--red)}
+.ag{padding:22px 0 6px}.ag header,.gr header{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.ag>div{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px}.ag small{font-size:12px;line-height:16px;color:#55585e;display:block;margin-bottom:3px}.ag>div a{border:1px solid var(--line);border-radius:6px;padding:14px 16px;min-height:96px;display:grid;align-content:space-between;gap:8px;background:linear-gradient(180deg,#fff 20%,var(--g))}.ag>div a:hover{border-color:var(--edge)}.ag b{font-size:15px;font-weight:460}.ag a>span{color:#55585e;display:flex;justify-content:space-between;gap:10px;align-items:end}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:44px;padding:22px 0 40px}.cols>div>h2,.soon h2{padding-bottom:10px;border-bottom:1px solid var(--line)}.it{display:grid;grid-template-columns:minmax(0,1fr) 168px;gap:24px;align-items:center;padding:19px 0;border-bottom:1px solid var(--line)}.it b{font-weight:400;font-size:15px}.it p{margin-top:3px}.it .btn{width:100%}
+.gr header a{display:inline-flex;gap:4px;align-items:center;font-size:13px;white-space:nowrap}.big{font-size:26px;line-height:34px;letter-spacing:-.03em;margin:4px 0 12px;font-variant-numeric:tabular-nums}.big span{display:block;font-size:14px;line-height:18px;letter-spacing:-.008em}.cols8{position:relative;height:112px;display:flex;gap:6px;align-items:end;border-bottom:1px solid var(--line)}.cols8 i{flex:1;border-radius:2px 2px 0 0;overflow:hidden}.tl{position:absolute;left:0;right:0;border-top:1px dashed var(--mut)}.ax{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin:6px 0 2px}
+.soon{margin-top:26px}.soon h3{font-size:12px;font-weight:460;color:var(--mut);padding:12px 0 2px}.soon a{display:flex;justify-content:space-between;padding:7px 0}.soon a:hover{text-decoration:underline;text-underline-offset:3px}.soon a+h3{border-top:1px solid var(--line);margin-top:7px}@media(max-width:1380px){.cols{gap:32px;grid-template-columns:minmax(0,1fr) 280px}.it{gap:16px;grid-template-columns:minmax(0,1fr) 158px}}</style></head><body><div class=screen><nav class=strip><a href="index.html">All designs</a><i></i><a class="" href="1-home.html">1. Table</a><a class="on" href="2-home.html">2. Task feed</a><a class="" href="3-home.html">3. Side by side</a><span class=r></span><a class="" href="2-home.html">Maya’s home</a><a class="" href="2-rob.html">Rob’s</a><a class="" href="2-ingrid.html">Ingrid’s</a><a class="on" href="2-samuel.html">Samuel’s</a><a class="" href="2-list.html">Submissions</a><a class="" href="2-file.html">Open submission</a></nav><div class=app><aside class=side><div class=brand><svg width="20" height="20" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 4h9l7 7-7 7H3l5-7z" fill="currentColor"/></svg>CaseReady</div><div class=co>Tarnfield Commercial
+<svg aria-hidden="true"
+  class="lucide lucide-chevron-down"
+  xmlns="http://www.w3.org/2000/svg"
+  width="14"
+  height="14"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.5"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m6 9 6 6 6-6" />
+</svg>
+</div><a>
+<svg aria-hidden="true"
+  class="lucide lucide-search"
+  xmlns="http://www.w3.org/2000/svg"
+  width="14"
+  height="14"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.5"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m21 21-4.34-4.34" />
+  <circle cx="11" cy="11" r="8" />
+</svg>
+Search<kbd>/</kbd></a><a class="on" href="2-samuel.html">
+<svg aria-hidden="true"
+  class="lucide lucide-house"
+  xmlns="http://www.w3.org/2000/svg"
+  width="14"
+  height="14"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.5"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
+  <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+</svg>
+Home</a><a>
+<svg aria-hidden="true"
+  class="lucide lucide-mail"
+  xmlns="http://www.w3.org/2000/svg"
+  width="14"
+  height="14"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.5"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7" />
+  <rect x="2" y="4" width="20" height="16" rx="2" />
+</svg>
+Shared inbox</a><hr><div class=grp><a>
+<svg aria-hidden="true"
+  class="lucide lucide-inbox"
+  xmlns="http://www.w3.org/2000/svg"
+  width="14"
+  height="14"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.5"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
+  <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11" />
+</svg>
+Submissions</a><a class="sub " href="2-list.html#all/samuel">All open<span class=n>8</span></a><a class="sub " href="2-list.html#read/samuel">To read<span class=n>2</span></a><a class=sub href="2-list.html#decided/samuel">Decided</a></div><hr><a>
+<svg aria-hidden="true"
+  class="lucide lucide-scroll-text"
+  xmlns="http://www.w3.org/2000/svg"
+  width="14"
+  height="14"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.5"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M15 12h-5" />
+  <path d="M15 8h-5" />
+  <path d="M19 17V5a2 2 0 0 0-2-2H4" />
+  <path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3" />
+</svg>
+Decision records</a><a>
+<svg aria-hidden="true"
+  class="lucide lucide-book-open"
+  xmlns="http://www.w3.org/2000/svg"
+  width="14"
+  height="14"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.5"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 5v16" />
+  <path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z" />
+</svg>
+Appetite guide</a><div class=me><span class=av style="background:#cfdff2">SO</span><span>Samuel Okoro<br><span class="mut sm">Compliance lead</span></span></div></aside><main><div class=top><div class=in><h1>Good afternoon, Samuel. Two records to read.</h1><p class=day>Start with Hollis Cabinet Works. Ingrid quoted it when the agents suggested declining.<a class="btn k" style="font-size:14px" href="2-list.html#hollis/samuel">Read the record</a></p></div></div>
+<div class=in><nav class=nums aria-label="At a glance"><a href="2-list.html#decided/samuel" class=""><b>5</b><span>Decided this week</span></a><a href="2-list.html#against/samuel" class="hot"><b>1</b><span>Went against the agents</span></a><a href="2-list.html#noreason/samuel" class=""><b>0</b><span>Missing a reason</span></a><a href="2-list.html#changed/samuel" class=""><b>0</b><span>Changed after signing</span></a></nav>
+<section class=ag><header><h2><svg class=ai width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><g fill="currentColor"><circle cx="6" cy="1.5" r="1.1"/><circle cx="6" cy="10.5" r="1.1"/><circle cx="1.5" cy="6" r="1.1"/><circle cx="10.5" cy="6" r="1.1"/><circle cx="6" cy="6" r="1.4"/><circle cx="2.8" cy="2.8" r=".9"/><circle cx="9.2" cy="9.2" r=".9"/><circle cx="9.2" cy="2.8" r=".9"/><circle cx="2.8" cy="9.2" r=".9"/></g></svg>Since you last looked</h2><span class="mut sm">Yesterday at 11:30 AM</span></header><div><a href="2-list.html#new/samuel" style="--g:#fbe3da"><span><i style="font-style:normal"><small>Read</small><b style="color:var(--ink)">11 documents</b></i></span><span>Every value links to its source
+<svg aria-hidden="true"
+  class="lucide lucide-arrow-right"
+  xmlns="http://www.w3.org/2000/svg"
+  width="14"
+  height="14"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.5"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M5 12h14" />
+  <path d="m12 5 7 7-7 7" />
+</svg>
+</span></a><a href="2-list.html#uw/samuel" style="--g:#d3e1f3"><span><i style="font-style:normal"><small>Suggested</small><b style="color:var(--ink)">4 next steps</b></i></span><span>An underwriter decides each one
+<svg aria-hidden="true"
+  class="lucide lucide-arrow-right"
+  xmlns="http://www.w3.org/2000/svg"
+  width="14"
+  height="14"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.5"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M5 12h14" />
+  <path d="m12 5 7 7-7 7" />
+</svg>
+</span></a><a href="2-list.html#emails/samuel" style="--g:#f8e2cd"><span><i style="font-style:normal"><small>Sent</small><b style="color:var(--ink)">Nothing</b></i></span><span>3 emails wait for Maya’s approval
+<svg aria-hidden="true"
+  class="lucide lucide-arrow-right"
+  xmlns="http://www.w3.org/2000/svg"
+  width="14"
+  height="14"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.5"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M5 12h14" />
+  <path d="m12 5 7 7-7 7" />
+</svg>
+</span></a></div></section>
+<div class=cols><div><div class=hh><h2>Needs you</h2></div><div class=it><div><a href="2-list.html#hollis/samuel"><b>Hollis Cabinet Works</b></a> <span class="mut" style="margin-left:6px">$7.5m, quoted Tuesday</span><p><svg class=ai width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><g fill="currentColor"><circle cx="6" cy="1.5" r="1.1"/><circle cx="6" cy="10.5" r="1.1"/><circle cx="1.5" cy="6" r="1.1"/><circle cx="10.5" cy="6" r="1.1"/><circle cx="6" cy="6" r="1.4"/><circle cx="2.8" cy="2.8" r=".9"/><circle cx="9.2" cy="9.2" r=".9"/><circle cx="9.2" cy="2.8" r=".9"/><circle cx="2.8" cy="9.2" r=".9"/></g></svg>Suggested: decline. Ingrid wrote: “The new spray booth passed inspection last week.”</p></div><a class=btn href="2-list.html#hollis/samuel">Read the record</a></div><div class=it><div><a href="2-list.html#coastline/samuel"><b>Coastline Fireworks</b></a> <span class="mut" style="margin-left:6px">$2.1m, declined Tuesday</span><p><svg class=ai width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><g fill="currentColor"><circle cx="6" cy="1.5" r="1.1"/><circle cx="6" cy="10.5" r="1.1"/><circle cx="1.5" cy="6" r="1.1"/><circle cx="10.5" cy="6" r="1.1"/><circle cx="6" cy="6" r="1.4"/><circle cx="2.8" cy="2.8" r=".9"/><circle cx="9.2" cy="9.2" r=".9"/><circle cx="9.2" cy="2.8" r=".9"/><circle cx="2.8" cy="9.2" r=".9"/></g></svg>Suggested: decline. Rob wrote: “Our guide does not cover fireworks.”</p></div><a class=btn href="2-list.html#coastline/samuel">Read the record</a></div></div><aside><section class=gr><header><h2>People and the agents</h2><a class=blue href="2-list.html#against/samuel">See which 
+<svg aria-hidden="true"
+  class="lucide lucide-arrow-right"
+  xmlns="http://www.w3.org/2000/svg"
+  width="13"
+  height="13"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.5"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M5 12h14" />
+  <path d="m12 5 7 7-7 7" />
+</svg>
+</a></header><p class=big>4 of 5<span class=mut>matched the agents this week</span></p><div class=cols8 role=img aria-label="Decisions by week. Nov 9, 12 matched and 1 went against. Nov 16, 11 matched and 2 went against. Nov 23, 13 matched and 1 went against. Nov 30, 10 matched and 2 went against. Dec 7, 12 matched and 0 went against. Dec 14, 11 matched and 1 went against. Dec 21, 9 matched and 1 went against. Dec 28, 4 matched and 1 went against."><i title="Week of Nov 9: 12 matched, 1 went against" style="height:86.66666666666667%;display:grid;grid-template-rows:1fr 12fr;gap:2px"><u style="background:var(--or)"></u><u style="background:var(--nv)"></u></i><i title="Week of Nov 16: 11 matched, 2 went against" style="height:86.66666666666667%;display:grid;grid-template-rows:2fr 11fr;gap:2px"><u style="background:var(--or)"></u><u style="background:var(--nv)"></u></i><i title="Week of Nov 23: 13 matched, 1 went against" style="height:93.33333333333333%;display:grid;grid-template-rows:1fr 13fr;gap:2px"><u style="background:var(--or)"></u><u style="background:var(--nv)"></u></i><i title="Week of Nov 30: 10 matched, 2 went against" style="height:80%;display:grid;grid-template-rows:2fr 10fr;gap:2px"><u style="background:var(--or)"></u><u style="background:var(--nv)"></u></i><i title="Week of Dec 7: 12 matched, 0 went against" style="height:80%;display:grid;grid-template-rows:0fr 12fr;gap:0px"><u style="background:var(--or)"></u><u style="background:var(--nv)"></u></i><i title="Week of Dec 14: 11 matched, 1 went against" style="height:80%;display:grid;grid-template-rows:1fr 11fr;gap:2px"><u style="background:var(--or)"></u><u style="background:var(--nv)"></u></i><i title="Week of Dec 21: 9 matched, 1 went against" style="height:66.66666666666666%;display:grid;grid-template-rows:1fr 9fr;gap:2px"><u style="background:var(--or)"></u><u style="background:var(--nv)"></u></i><i title="Week of Dec 28: 4 matched, 1 went against" style="height:33.33333333333333%;display:grid;grid-template-rows:1fr 4fr;gap:2px"><u style="background:var(--or)"></u><u style="background:var(--nv)"></u></i></div><div class=ax><span>Nov 9</span><span class=lg><em style="--c:var(--nv)">Matched</em><em style="--c:var(--or)">Went against</em></span><span>This week</span></div><span class="mut sm">Sample history. This week runs to Wednesday.</span></section><section class=soon><h2>Waiting on others</h2><h3>With Rob Castellan</h3><a href="2-list.html#benning/samuel">Benning Hotels<span class="red">2 days</span></a><a href="2-list.html#lakefront/samuel">Lakefront Self Storage<span class="red">41 hours</span></a><a href="2-list.html#tolland/samuel">Tolland Furniture<span class="red">31 hours</span></a><h3>With Ingrid Vale</h3><a href="2-list.html#orrin/samuel">Orrin Cold Storage<span class="mut">10 hours</span></a></section></aside></div></div></main></div></div></body></html>
