@@ -3,16 +3,18 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { q, tx, type Q } from "./db";
-import { ACTION_LABEL, FACTS, MAY_DECIDE, MAY_PREPARE, USERS, isClosed, type Decision, type Doc, type Fact, type FactKey, type RunResult, type Status, type User } from "./domain";
+import { ACTION_LABEL, FACTS, MAY_DECIDE, MAY_PREPARE, USERS, isClosed, type Action, type Decision, type Doc, type Fact, type FactKey, type RunResult, type Status, type User } from "./domain";
 import { ACCEPTED, MAX_FILE_BYTES, cleanNorm, readLines, sha256 } from "./documents";
 import { GUIDELINE_VERSION, allowedActions, applyGuidelines, bestFact, factsFor, lossSummary, totalInsuredValue } from "./guidelines";
+import { sampleMode } from "./gemini";
+import { workingDaysBefore } from "./priority";
 import { SYSTEM, append, asActor, verifyChain, type Actor, type EventRow } from "./record";
 
 export type Submission = {
   id: string; insured: string; subject: string; broker: string; contact: string; email: string; body: string; received_at: Date; status: Status;
-  owner_id: string | null; effective_date: string | null; first_response_at: Date | null; entry_ref: string | null; sample: string | null; next_event: number;
+  desk: number; owner_id: string | null; effective_date: string | null; first_response_at: Date | null; entry_ref: string | null; sample: string | null; next_event: number;
 };
-export type Run = { id: string; submission_id: string; version: number; status: "running" | "done" | "failed"; stage: string | null; started_at: Date; finished_at: Date | null; stale: boolean; result: RunResult; error: string | null };
+export type Run = { id: string; submission_id: string; version: number; status: "running" | "done" | "failed"; stage: string | null; started_at: Date; finished_at: Date | null; stale: boolean; result: RunResult; error: string | null; note: string | null };
 export type DocRow = Doc & { id: string; added_at: Date; added_by: string };
 export type Upload = { filename: string; bytes: Buffer };
 
@@ -30,12 +32,21 @@ export async function getRun(id: string): Promise<Run | undefined> {
 }
 /** The last finished read before this one, to show what changed. */
 export async function getEarlierResult(id: string, version: number) { return (await q<{ result: RunResult }>("select result from runs where submission_id = $1 and version < $2 and status = 'done' order by version desc limit 1", [id, version]))[0]?.result; }
-export type ListRow = Submission & { run_status: string | null; run_stage: string | null; run_error: string | null; stale: boolean | null; result: RunResult | null; docs: number };
+export type LastDecision = { at: string; by: string; decision: Decision; recommended: Action; differs: boolean; reason: string; value: number | null };
+export type ListRow = Submission & { run_status: string | null; run_stage: string | null; run_error: string | null; stale: boolean | null; result: RunResult | null; docs: number; run_started: Date | null; run_finished: Date | null;
+  replied_at: string | null; nudged: boolean; read_by_compliance: boolean; last_decision: LastDecision | null };
+/** The samples can be set out again. Each time is a new desk, because nothing on an old record is ever removed. */
+const DESK = "(select coalesce(max(desk), 1) from submissions)";
 export async function listSubmissions(): Promise<ListRow[]> {
   await ready(); // the page and its layout load side by side, so either may be first
-  return q<ListRow>(`select s.*, case when r.status = 'running' and r.started_at < now() - ${RUN_TIMEOUT} then 'failed' else r.status end as run_status, r.stage as run_stage, r.error as run_error, r.stale, r.result,
+  return q<ListRow>(`select s.*, case when r.status = 'running' and r.started_at < now() - ${RUN_TIMEOUT} then 'failed' else r.status end as run_status, r.stage as run_stage, r.error as run_error, r.stale, r.result, r.started_at as run_started, r.finished_at as run_finished,
+    e.replied_at, coalesce(e.nudged, false) as nudged, coalesce(e.read_by_compliance, false) as read_by_compliance, d.last_decision,
     (select count(*)::int from documents d where d.submission_id = s.id and d.ref <> 'D0') as docs
-    from submissions s left join lateral (select * from runs where submission_id = s.id order by version desc limit 1) r on true order by s.received_at`);
+    from submissions s left join lateral (select * from runs where submission_id = s.id order by version desc limit 1) r on true
+    left join lateral (select max(at) filter (where type = 'reply_added') as replied_at, max(idx) filter (where type = 'reminded') > max(idx) filter (where type in ('received','passed_on','taken_back','broker_asked','reply_added','decided','reopened')) as nudged,
+      max(idx) filter (where type = 'record_read') > max(idx) filter (where type = 'decided') as read_by_compliance from events where submission_id = s.id) e on true
+    left join lateral (select payload::jsonb - 'seen' || jsonb_build_object('at', at, 'by', actor) as last_decision from events where submission_id = s.id and type = 'decided' order by idx desc limit 1) d on true
+    where s.desk = ${DESK} order by s.received_at`);
 }
 export async function getRecord(id: string) {
   const s = await getSubmission(id);
@@ -71,15 +82,15 @@ export async function parseUploads(files: Upload[]) {
   return read;
 }
 export type NewSubmission = { insured: string; subject: string; broker: string; contact: string; email: string; body: string };
-export async function createSubmission(n: NewSubmission, uploads: Upload[], actor: Actor, opts: { receivedAt?: Date; sample?: string } = {}) {
+export async function createSubmission(n: NewSubmission, uploads: Upload[], actor: Actor, opts: { receivedAt?: Date; sample?: string; desk?: number } = {}) {
   const note: Upload = { filename: "Broker's email", bytes: Buffer.from(`Subject: ${n.subject}\n${n.body}`) };
   const files = [{ ...note, lines: await readLines("email.txt", note.bytes) }, ...(await parseUploads(uploads))];
   return tx(async (t) => {
     const [{ next }] = await t<{ next: number }>("select coalesce(max(substring(id from 4)::int), 2040) + 1 as next from submissions");
     const id = `TF-${next}`;
-    await t("insert into submissions (id, insured, subject, broker, contact, email, body, received_at, sample) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)", [id, n.insured, n.subject, n.broker, n.contact, n.email, n.body, opts.receivedAt ?? new Date(), opts.sample ?? null]);
+    await t("insert into submissions (id, insured, subject, broker, contact, email, body, received_at, sample, desk) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,coalesce($10, (select max(desk) from submissions), 1))", [id, n.insured, n.subject, n.broker, n.contact, n.email, n.body, opts.receivedAt ?? new Date(), opts.sample ?? null, opts.desk ?? null]);
     const added = await addDocs(t, id, files, actor);
-    await append(t, id, actor, "received", `Submission received from ${n.broker} with ${uploads.length} ${uploads.length === 1 ? "document" : "documents"}`, { ...n, documents: added });
+    await append(t, id, actor, "received", `Submission received from ${n.broker} with ${uploads.length} ${uploads.length === 1 ? "document" : "documents"}`, { ...n, documents: added }, opts.receivedAt);
     return id;
   });
 }
@@ -87,7 +98,7 @@ export async function createSubmission(n: NewSubmission, uploads: Upload[], acto
 const SAMPLES = path.join(process.cwd(), "samples");
 type SampleMeta = NewSubmission & { slug: string; receivedDaysAgo: number; files: string[]; reply?: { body: string; files: string[] } };
 export const sampleMeta = (slug: string): SampleMeta => JSON.parse(fs.readFileSync(path.join(SAMPLES, path.basename(slug), "email.json"), "utf8"));
-const sampleFiles = (slug: string, files: string[], sub = "") => files.map((f) => ({ filename: f, bytes: fs.readFileSync(path.join(SAMPLES, path.basename(slug), sub, path.basename(f))) }));
+export const sampleFiles = (slug: string, files: string[], sub = "") => files.map((f) => ({ filename: f, bytes: fs.readFileSync(path.join(SAMPLES, path.basename(slug), sub, path.basename(f))) }));
 
 /**
  * Moves some samples along once they have been read, so that every desk has work on it from the start.
@@ -104,17 +115,69 @@ export async function stageSample(id: string) {
   if (to === "senior" && run) await decide(id, by("u2"), "refer", "Good operator and light claims, but the values are over my limit and I want your view on the ammonia and the panels.", run.version);
 }
 
+/** Earlier decisions, so the records and the averages are not empty on the first day. They are short sample records with no documents behind them, and every page that shows them says so. */
+const EARLIER: [insured: string, kind: string, broker: string, contact: string, decision: Decision, recommended: Decision, value: number, firstAnswer: number, daysAgo: number, by: string, reason: string][] = [
+  ["Harlan Bakery Supply", "Bakery wholesaler, Akron OH", "Carrow Partners", "Nadia Osei", "quote", "quote", 6_200_000, 0.8, 2, "u2", "Complete, with no claims in five years."],
+  ["Wexley Tool and Die", "Toolmaker, Canton OH", "Halden Brokerage", "Priya Raman", "quote", "quote", 9_400_000, 1, 2, "u2", "Fully sprinklered and inside our appetite."],
+  ["Hollis Cabinet Works", "Cabinet maker, Lima OH", "Pike and Lowe", "Gareth Pike", "quote", "decline", 7_500_000, 1.6, 1, "u3", "The new spray booth passed inspection last week."],
+  ["Coastline Fireworks", "Fireworks store, Erie PA", "Orchard Risk", "Tom Aldous", "decline", "decline", 2_100_000, 0.3, 1, "u2", "Our guide does not cover fireworks."],
+  ["Norwood Dental Group", "Four clinics, Columbus OH", "Carrow Partners", "Nadia Osei", "quote", "quote", 4_400_000, 0.8, 0.05, "u2", "Low risk, with one small claim."],
+];
+async function seedEarlier(desk: number) {
+  for (const [insured, kind, broker, contact, decision, recommended, value, firstAnswer, daysAgo, by, reason] of EARLIER) await tx(async (t) => {
+    const u = USERS.find((x) => x.id === by)!, decided = workingDaysBefore(new Date(), daysAgo), received = workingDaysBefore(decided, firstAnswer);
+    const [{ next }] = await t<{ next: number }>("select coalesce(max(substring(id from 4)::int), 2040) + 1 as next from submissions"), id = `TF-${next}`;
+    await t("insert into submissions (id, insured, subject, broker, contact, email, body, received_at, sample, status, first_response_at, desk) values ($1,$2,$3,$4,$5,'','',$6,$7,$8,$9,$10)", [id, insured, kind, broker, contact, received, EARLIER_SAMPLE, decision === "quote" ? "quoted" : "declined", decided, desk]);
+    await append(t, id, SYSTEM, "received", `${contact} at ${broker} sent a submission`, { sample: "A short sample record with no documents behind it" }, received);
+    await append(t, id, asActor(u), "decided", decision === "quote" ? "Approved to quote" : "Declined", { decision, reason, recommended, differs: decision !== recommended, value }, decided);
+  });
+}
+export const EARLIER_SAMPLE = "earlier";
+
+/** The same documents need not be read twice. A read by Gemini on an earlier desk is carried over, the rules run again, and the record says so. */
+async function carryOver(id: string, sample: string, desk: number) {
+  if (!sampleMode() && (await reuse(id, sample, desk))) return stageSample(id);
+  // The first time, a saved run from the repository fills the desk, if there is one for these files.
+  const { applySaved, savedFor } = await import("./agents/orchestrator");
+  if (await savedFor(id)) { await applySaved(id, SYSTEM); await stageSample(id); }
+}
+async function reuse(id: string, sample: string, desk: number): Promise<boolean> {
+  const [old] = await q<{ id: string; finished_at: Date; result: RunResult }>("select s.id, r.finished_at, r.result from runs r join submissions s on s.id = r.submission_id where s.sample = $1 and s.desk < $2 and r.version = 1 and r.status = 'done' order by s.desk desc limit 1", [sample, desk]);
+  if (!old || !isLive(old.result)) return false;
+  const print = async (x: string) => (await getDocs(x)).filter((d) => d.ref !== "D0").map((d) => d.sha256);
+  const mine = await print(id), then = await print(old.id);
+  if (mine.some((h, i) => h !== then[i])) return false;
+  const result: RunResult = { ...old.result, checks: applyGuidelines({ ...old.result, today: new Date() }), guidelineVersion: GUIDELINE_VERSION };
+  await tx(async (t) => {
+    await t("insert into runs (id, submission_id, version, status, result, started_at, finished_at) values ($1,$2,1,'done',$3,$4,$4)", [randomUUID(), id, JSON.stringify(result), old.finished_at]);
+    await t("update submissions set status = 'review', effective_date = $2 where id = $1", [id, bestFact(result.facts, "effective_date")?.norm || null]);
+    await append(t, id, SYSTEM, "read_carried_over", `Used the agents' read of the same documents from ${new Date(old.finished_at).toISOString().slice(0, 10)}`, { from: old.id, stages: result.stages, checks: result.checks });
+  });
+  return true;
+}
+/** True when these results came from Gemini, and not from the written samples. */
+export const isLive = (r: RunResult | null | undefined) => !!r?.stages.length && r.stages.every((x) => x.model !== "sample results");
+
+async function seedDesk(desk: number) {
+  const claimed = await tx(async (t) => { await t("select pg_advisory_xact_lock(727003)"); return (await t("insert into prompts (hash, stage, body) values ($1, 'setup', '') on conflict do nothing returning hash", [desk === 1 ? "seeded" : `seeded-${desk}`])).length > 0; });
+  if (!claimed) return;
+  await seedEarlier(desk);
+  const metas = fs.readdirSync(SAMPLES).filter((d) => fs.existsSync(path.join(SAMPLES, d, "email.json"))).map(sampleMeta).sort((a, b) => b.receivedDaysAgo - a.receivedDaysAgo);
+  for (const m of metas) await carryOver(await createSubmission(m, sampleFiles(m.slug, m.files), SYSTEM, { receivedAt: workingDaysBefore(new Date(), m.receivedDaysAgo), sample: m.slug, desk }), m.slug, desk);
+}
 let seeded: Promise<void> | undefined;
 /** Puts the sample inbox in place the first time the product is opened. */
 export function ready() {
   return (seeded ??= (async () => {
     const [{ n }] = await q<{ n: number }>("select count(*)::int as n from submissions");
-    if (n > 0) return;
-    const claimed = await tx(async (t) => { await t("select pg_advisory_xact_lock(727003)"); return (await t("insert into prompts (hash, stage, body) values ('seeded', 'setup', '') on conflict do nothing returning hash")).length > 0; });
-    if (!claimed) return;
-    const metas = fs.readdirSync(SAMPLES).filter((d) => !d.startsWith(".")).map(sampleMeta).sort((a, b) => b.receivedDaysAgo - a.receivedDaysAgo);
-    for (const m of metas) await createSubmission(m, sampleFiles(m.slug, m.files), SYSTEM, { receivedAt: new Date(Date.now() - m.receivedDaysAgo * 86_400_000), sample: m.slug });
+    if (n === 0) await seedDesk(1);
   })().catch((e) => { seeded = undefined; throw e; }));
+}
+/** Sets the samples out again on a new desk. Files and records from before stay in the database. */
+export async function startOver() {
+  const [{ desk, fresh }] = await q<{ desk: number; fresh: boolean }>(`select coalesce(max(desk), 1) as desk, exists (select 1 from prompts where hash = 'seeded-' || (select max(desk) from submissions) and first_used > now() - interval '30 seconds') as fresh from submissions`);
+  if (fresh) throw new UserError("The samples were set out again a moment ago.");
+  await seedDesk(desk + 1);
 }
 
 /* Acting. Every function checks the role and the state again, whatever the screen allowed. */
@@ -177,20 +240,60 @@ export async function undoFact(id: string, user: User, key: FactKey, location: n
   });
 }
 
+/** A person corrects the amount of a claim or a premium. The old amount stays with it. */
+export async function setAmount(id: string, user: User, itemId: string, value: string, reason: string) {
+  canPrepare(user);
+  const amount = Number(value.replace(/[$,\s]/g, "")), why = reason.trim();
+  if (!value.trim() || !Number.isFinite(amount) || amount < 0) throw new UserError("Enter an amount in dollars.");
+  if (why.length < 5 || why.length > 500) throw new UserError("Say where this came from, for example a call with the broker.");
+  await tx(async (t) => {
+    const { s, r } = await lock(t, id);
+    open(s);
+    if (!r || r.status !== "done") throw new UserError("The first read has not finished. Try again when it has.");
+    const loss = r.result.losses.find((l) => l.id === itemId), prem = r.result.premiums.find((p) => p.id === itemId);
+    if (!loss && !prem) throw new UserError("This amount is no longer in the file.");
+    const was = loss ? loss.incurred : prem!.amount, by = { name: user.name, at: new Date().toISOString(), reason: why, previous: String((loss ?? prem)!.enteredBy?.previous ?? was) };
+    const losses = r.result.losses.map((l) => (l === loss ? { ...l, incurred: amount, enteredBy: by } : l)), premiums = r.result.premiums.map((p) => (p === prem ? { ...p, amount, enteredBy: by } : p));
+    const result: RunResult = { ...r.result, losses, premiums, checks: applyGuidelines({ ...r.result, losses, premiums, today: new Date() }), guidelineVersion: GUIDELINE_VERSION };
+    await t("update runs set result = $2, stale = true where id = $1", [r.id, JSON.stringify(result)]);
+    await append(t, id, asActor(user), "detail_changed", `Changed ${loss ? `the claim of ${loss.date}` : `the premium for ${prem!.period}`}: $${amount.toLocaleString("en-US")}`, { item: itemId, label: loss ? `Claim, ${loss.date}` : `Premium, ${prem!.period}`, before: `$${was.toLocaleString("en-US")}`, after: `$${amount.toLocaleString("en-US")}`, reason: why, checks: result.checks });
+  });
+}
+
 /** The details an assistant used to key by hand. */
 export function policyEntryFields(result: RunResult) {
   const v = (k: FactKey) => bestFact(result.facts, k)?.value ?? "";
   const tiv = totalInsuredValue(result.facts), ls = lossSummary(result.losses, result.premiums);
   const locs = [...new Set(result.facts.filter((f) => f.location > 0).map((f) => f.location))].sort((a, b) => a - b);
+  const each = (k: FactKey) => locs.map((l) => bestFact(result.facts, k, l)?.value ?? "missing").join("; ");
   return {
-    Insured: v("insured_name"), Business: v("business_description"), "Cover requested": v("coverage_requested"), "Start date": bestFact(result.facts, "effective_date")?.norm ?? "",
-    "Insured value": tiv.used.length ? `$${tiv.total.toLocaleString("en-US")}` : "", Locations: String(locs.length || ""),
-    "Year built": locs.map((l) => factsFor(result.facts, "year_built", l)[0]?.value ?? "missing").join(", "),
+    Insured: v("insured_name"), Business: v("business_description"), "Cover requested": v("coverage_requested"), "Cover starts": bestFact(result.facts, "effective_date")?.norm ?? "",
+    "Insured value": tiv.used.length ? `$${tiv.total.toLocaleString("en-US")}` : "", Addresses: each("address"), "Year built": each("year_built"), Sprinklers: each("sprinklers"),
     Claims: ls.years ? `${result.losses.length} in ${ls.years} years, $${ls.incurred.toLocaleString("en-US")}` : "",
   };
 }
+/** Exactly what goes to the policy system once a person has decided. The page shows this same object before it is sent. */
+export function policyMessage(s: Submission, d: { decision: string; reason: string; by: string; at: string }, result: RunResult) {
+  return { Submission: s.id, Decision: d.decision === "quote" ? "Quote" : "Decline", "Decided by": d.by, "Decided on": d.at.slice(0, 10), Reason: d.reason, Broker: `${s.contact}, ${s.broker}`, ...policyEntryFields(result), ...(d.decision === "quote" && result.recommendation?.conditions.length ? { "Suggested conditions": result.recommendation.conditions.join(" ") } : {}) } as Record<string, string>;
+}
+/** Simulated: there is no real policy system, so the entry is kept in a table of our own. */
+export async function sendToPolicySystem(id: string, user: User) {
+  canPrepare(user);
+  await tx(async (t) => {
+    const { s, r } = await lock(t, id);
+    if (!isClosed(s.status)) throw new UserError("Only a decided submission can be sent.");
+    const [e] = await t<{ idx: number; actor: string; at: string; payload: string }>("select idx, actor, at, payload from events where submission_id = $1 and type = 'decided' order by idx desc limit 1", [id]);
+    if (!e || !r) throw new UserError("This sample record has no details behind it to send.");
+    const [sent] = await t("select 1 from events where submission_id = $1 and type = 'sent_to_policy_system' and idx > $2", [id, e.idx]);
+    if (sent) throw new UserError("This has already been sent.");
+    const p = JSON.parse(e.payload), fields = policyMessage(s, { decision: p.decision, reason: p.reason, by: e.actor, at: e.at }, r.result), ref = s.entry_ref ?? `PS-${id.slice(3)}`;
+    await t("insert into policy_entries (ref, submission_id, entered_by, fields, decision, decided_by, decided_at) values ($1,$2,$3,$4,$5,$6,$7) on conflict (ref) do update set fields = excluded.fields, entered_by = excluded.entered_by, entered_at = now(), decision = excluded.decision, decided_by = excluded.decided_by, decided_at = excluded.decided_at", [ref, id, user.name, JSON.stringify(fields), p.decision, e.actor, e.at]);
+    await t("update submissions set entry_ref = $2 where id = $1", [id, ref]);
+    await append(t, id, asActor(user), "sent_to_policy_system", `Sent the details to the policy system as ${ref} (simulated)`, { ref, fields, simulated: true });
+  });
+}
 
-/** The assistant confirms the details. They are entered in the policy system and the file goes to an underwriter. */
+/** The assistant has checked the details. The file goes to an underwriter. */
 export async function passToUnderwriter(id: string, user: User) {
   canPrepare(user);
   await tx(async (t) => {
@@ -198,11 +301,36 @@ export async function passToUnderwriter(id: string, user: User) {
     open(s);
     const run = settled(r);
     if (s.status !== "review" && s.status !== "broker") throw new UserError("This submission is already with an underwriter.");
-    const fields = policyEntryFields(run.result);
-    const ref = s.entry_ref ?? `PS-${id.slice(3)}`;
-    await t("insert into policy_entries (ref, submission_id, entered_by, fields) values ($1,$2,$3,$4) on conflict (ref) do update set fields = excluded.fields, entered_by = excluded.entered_by, entered_at = now()", [ref, id, user.name, JSON.stringify(fields)]);
-    await t("update submissions set status = 'underwriter', entry_ref = $2 where id = $1", [id, ref]);
-    await append(t, id, asActor(user), "passed_on", `Checked the details, entered them in the policy system as ${ref} and passed the file to an underwriter`, { ref, fields, version: run.version });
+    await t("update submissions set status = 'underwriter' where id = $1", [id]);
+    await append(t, id, asActor(user), "passed_on", `Checked the details and passed it to ${USERS.find((u) => u.role === "underwriter")!.name}`, { version: run.version });
+  });
+}
+/** Undoes a pass, for as long as nobody has decided. */
+export async function takeBack(id: string, user: User) {
+  if (user.role !== "assistant") throw new UserError("Only an assistant can take a file back.");
+  await tx(async (t) => {
+    const { s } = await lock(t, id);
+    if (s.status !== "underwriter") throw new UserError("This file has moved on. It can no longer be taken back.");
+    await t("update submissions set status = 'review' where id = $1", [id]);
+    await append(t, id, asActor(user), "taken_back", "Took the file back before a decision");
+  });
+}
+/** A nudge to whoever holds the file. They see it on their own Home. */
+export async function remind(id: string, user: User) {
+  await tx(async (t) => {
+    const { s } = await lock(t, id);
+    open(s);
+    const to = USERS.find((u) => u.role === (s.status === "referred" ? "senior" : s.status === "underwriter" ? "underwriter" : "assistant"))!;
+    if (s.status === "broker" || to.id === user.id) throw new UserError("There is nobody to remind about this one.");
+    await append(t, id, asActor(user), "reminded", `Reminded ${to.name}`, { to: to.name });
+  });
+}
+export async function markRead(id: string, user: User) {
+  if (user.role !== "compliance") throw new UserError("Only the compliance lead marks records as read.");
+  await tx(async (t) => {
+    const { s } = await lock(t, id);
+    if (!isClosed(s.status)) throw new UserError("There is no decision to read yet.");
+    await append(t, id, asActor(user), "record_read", "Read the record");
   });
 }
 
@@ -243,6 +371,8 @@ export async function addSampleReply(id: string, user: User) {
   await addReply(id, user, m.reply.body, sampleFiles(m.slug, m.reply.files, "reply"));
 }
 
+/** When the agents suggest a referral and the file is with the Chief Underwriting Officer, the suggestion has been followed, whichever way they decide. */
+export const differs = (suggested: string, d: Decision, by: User) => suggested !== d && !(suggested === "refer" && by.role === "senior");
 const plain = (x: string) => x.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\b(inc|llc|ltd|lp|co|company|corp)\b/g, "").replace(/\s+/g, " ").trim();
 /** Other open files for the same business from a different broker. */
 export const twinsOf = <T extends Pick<Submission, "id" | "insured" | "broker" | "status">>(s: Pick<Submission, "id" | "insured" | "broker">, all: T[]) => all.filter((o) => o.id !== s.id && !isClosed(o.status) && o.broker !== s.broker && plain(o.insured) === plain(s.insured));
@@ -269,16 +399,15 @@ export async function decide(id: string, user: User, d: Decision, reason: string
     const run = settled(r);
     if (run.version !== version) throw new UserError("New information arrived while you were reading. Check it, then decide.");
     if (s.status !== "underwriter" && s.status !== "referred") throw new UserError("An assistant still needs to check this file.");
-    const blocked = whyNot(d, user, s, run.result, twinsOf(s, await t<Submission>("select * from submissions where id <> $1", [id])).length);
+    const blocked = whyNot(d, user, s, run.result, twinsOf(s, await t<Submission>("select * from submissions where id <> $1 and desk = $2", [id, s.desk])).length);
     if (blocked) throw new UserError(blocked);
     const rec = run.result.recommendation!;
     const status: Status = d === "quote" ? "quoted" : d === "decline" ? "declined" : "referred";
     await t("update submissions set status = $2, first_response_at = case when $3 then coalesce(first_response_at, now()) else first_response_at end where id = $1", [id, status, d !== "refer"]);
-    if (s.entry_ref) await t("update policy_entries set decision = $2, decided_by = $3, decided_at = now() where ref = $1", [s.entry_ref, d, user.name]);
     const docs = await t<{ ref: string; filename: string; sha256: string }>("select ref, filename, sha256 from documents where submission_id = $1 order by added_at, ref", [id]);
     // The decision carries a full copy of what the person had in front of them.
     await append(t, id, asActor(user), "decided", `${{ quote: "Approved to quote", decline: "Declined", refer: "Referred to the Chief Underwriting Officer" }[d]}`, {
-      decision: d, reason: why, recommended: rec.action, differs: rec.action !== d, seen: { version: run.version, guidelineVersion: run.result.guidelineVersion, documents: docs, result: run.result },
+      decision: d, reason: why, recommended: rec.action, differs: differs(rec.action, d, user), value: totalInsuredValue(run.result.facts).total, suggestion: rec.headline, seen: { version: run.version, guidelineVersion: run.result.guidelineVersion, documents: docs, result: run.result },
     });
   });
 }
@@ -294,7 +423,6 @@ export async function reopen(id: string, user: User, reason: string) {
     const [last] = await t<{ actor: string }>("select actor from events where submission_id = $1 and type = 'decided' order by idx desc limit 1", [id]);
     if (!mayReopen(user, last?.actor)) throw new UserError("Only the person who decided, or the Chief Underwriting Officer, can reopen this.");
     await t("update submissions set status = $2 where id = $1", [id, user.role === "senior" ? "referred" : "underwriter"]);
-    if (s.entry_ref) await t("update policy_entries set decision = null, decided_by = null, decided_at = null where ref = $1", [s.entry_ref]);
     await append(t, id, asActor(user), "reopened", "Reopened the file", { reason: why, was: s.status });
   });
 }

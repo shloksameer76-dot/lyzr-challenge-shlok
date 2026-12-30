@@ -32,20 +32,22 @@ export type FactKey = keyof typeof FACTS;
 export const FACT_KEYS = Object.keys(FACTS) as [FactKey, ...FactKey[]];
 
 export type Cite = { doc: string; line: number; quote: string };
+/** Set when a person changed what the agents read. */
+export type Entered = { name: string; at: string; reason: string; previous?: string };
 export type Fact = Cite & {
   id: string; key: FactKey; location: number; value: string; norm: string;
   /** true when the quoted words were found in the document and carry the value */
   verified: boolean; problem?: string;
-  enteredBy?: { name: string; at: string; reason: string; previous?: string };
+  enteredBy?: Entered;
 };
-export type Loss = Cite & { id: string; date: string; line_of_business: string; description: string; incurred: number; verified: boolean };
-export type Premium = Cite & { id: string; period: string; amount: number; verified: boolean };
+export type Loss = Cite & { id: string; date: string; line_of_business: string; description: string; incurred: number; verified: boolean; enteredBy?: Entered };
+export type Premium = Cite & { id: string; period: string; amount: number; verified: boolean; enteredBy?: Entered };
 export type Note = Cite & { id: string; text: string; verified: boolean };
 
 export type CheckResult = "pass" | "refer" | "decline" | "missing" | "conflict";
 export type Check = { id: string; title: string; result: CheckResult; detail: string; sources: string[] };
 
-export type Finding = { id: string; severity: "info" | "attention" | "serious"; title: string; detail: string; sources: string[] };
+export type Finding = { id: string; severity: "info" | "attention" | "serious"; title: string; detail: string; sources: string[]; unsupported?: boolean };
 
 export type Action = "quote" | "refer" | "decline" | "ask_broker";
 export type Reason = { text: string; sources: string[]; unsupported?: boolean };
@@ -66,6 +68,10 @@ export type AgentName = "intake" | "verification" | "risk" | "triage" | "intelli
 export type StageInfo = { name: AgentName; model: string; promptHash: string; inputTokens: number; outputTokens: number; ms: number; apiCalls: number; toolCalls: number };
 
 export type RunResult = {
+  /** Set when this is a saved run of the same documents, and not a read made just now. */
+  saved?: { readAt: string };
+  /** The documents this read covers. A newer document means the file has to be read again. */
+  read?: string[];
   /** Files that arrived but have no text in them. While any are open, nothing can be quoted. */
   unreadable?: string[];
   facts: Fact[]; losses: Loss[]; premiums: Premium[]; notes: Note[];

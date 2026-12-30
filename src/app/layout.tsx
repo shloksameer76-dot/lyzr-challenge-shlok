@@ -1,13 +1,11 @@
 import type { Metadata } from "next";
-import { Hanken_Grotesk, JetBrains_Mono } from "next/font/google";
-import { cookies } from "next/headers";
+import { Geist, JetBrains_Mono } from "next/font/google";
 import { PRODUCT } from "@/lib/copy";
 import "./globals.css";
 
-const font = Hanken_Grotesk({ subsets: ["latin"], variable: "--font" });
+const geist = Geist({ subsets: ["latin"], variable: "--geist" });
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--mono" });
-export const metadata: Metadata = { title: { default: PRODUCT, template: `%s | ${PRODUCT}` }, description: "Commercial insurance submissions, prepared for an underwriter's decision.", robots: { index: false } };
-export default async function Root({ children }: { children: React.ReactNode }) {
-  const theme = (await cookies()).get("theme")?.value === "light" ? "light" : "dark";
-  return <html lang="en" data-theme={theme} className={`${font.variable} ${mono.variable}`}><body>{children}</body></html>;
+export const metadata: Metadata = { title: { default: PRODUCT, template: `%s | ${PRODUCT}` }, description: "Commercial insurance submissions, read and checked before a person decides.", robots: { index: false } };
+export default function Root({ children }: { children: React.ReactNode }) {
+  return <html lang="en" className={`${geist.variable} ${mono.variable}`}><body>{children}</body></html>;
 }

@@ -1,0 +1,60 @@
+"use client";
+import Link from "next/link";
+import { useState } from "react";
+import { DONE, count, dollars, money, span, suggests } from "@/lib/format";
+import type { Role } from "@/lib/domain";
+import type { Row } from "@/lib/view";
+import { Av } from "./bits";
+import { AddButton, Remind, say } from "./desk";
+import { Ai, Ic } from "./icons";
+
+type Me = { id: string; name: string; role: Role };
+type F = [title: string, test: (r: Row, me: Me) => boolean];
+const uw = (r: Row) => r.holder === "u2" || r.holder === "u3";
+const OPEN: Record<string, F> = {
+  "": ["All open", () => true], over: ["Waiting over a day", (r) => r.late], missing: ["Missing information", (r) => r.asks || r.settle || r.status === "broker"], ready: ["Ready to pass on", (r) => r.status === "review" && !r.asks && !r.settle && !r.stale && !r.reading], uw: ["With an underwriter", uw],
+  emails: ["Emails to approve", (r) => r.asks], maya: ["With Maya", (r) => r.holder === "u1"], rob: ["With Rob", (r) => r.holder === "u2"], mine: ["Needs you", (r, me) => r.holder === me.id], minelate: ["Yours, waiting over a day", (r, me) => r.holder === me.id && r.late],
+};
+const SHUT: Record<string, F> = {
+  decided: ["Decided", () => true], against: ["Went against the agents", (r) => r.decided!.differs], bymine: ["You decided", (r, me) => r.decided!.by === me.name], noreason: ["Missing a reason", (r) => !r.decided!.reason], changed: ["Changed after signing", () => false], read: ["Records to read", (r) => !r.decided!.read && (r.decided!.differs || r.decided!.act === "decline")],
+};
+const PEOPLE: [string, string][] = [["u1", "Maya Ellison"], ["u2", "Rob Castellan"], ["u3", "Ingrid Vale"]];
+
+export function ListView({ rows, me, show, start = "", records = false, changed = [] }: { rows: Row[]; me: Me; show: string; start?: string; records?: boolean; changed?: string[] }) {
+  const key = show === "mine" && me.role === "compliance" ? "read" : show, shut = SHUT[key], [title, test] = shut ?? OPEN[key] ?? OPEN[""];
+  const [q, setQ] = useState(start), [status, setStatus] = useState(""), [person, setPerson] = useState(""), [over, setOver] = useState(false), [sel, setSel] = useState<Set<string>>(new Set());
+  const who = (r: Row) => (shut ? PEOPLE.find((p) => p[1] === r.decided!.by)?.[0] : r.holder);
+  const list = rows.filter((r) => !!r.decided === !!shut).filter((r) => (key === "changed" ? changed.includes(r.id) : test(r, me))).filter((r) => `${r.insured} ${r.broker} ${r.id}`.toLowerCase().includes(q.trim().toLowerCase()) && (!person || who(r) === person) && (!status || OPEN[status][1](r, me)) && (!over || r.late));
+  const sum = list.reduce((n, r) => n + r.value, 0), late = list.filter((r) => r.late), against = list.filter((r) => r.decided?.differs).length, answers = list.flatMap((r) => (r.firstAnswer === null ? [] : [r.firstAnswer])), held = list.filter((r) => r.holder !== "broker"), picked = list.filter((r) => sel.has(r.id)).length;
+  const busy = (r: Row) => r.reading === "running" || r.reading === "waiting";
+  const groups: [string, Row[]][] = shut ? [] : ([["Being read by the agents", list.filter(busy)], ["Needs you", list.filter((r) => r.holder === me.id && !busy(r))], ["With Maya Ellison", list.filter((r) => r.holder === "u1" && me.id !== "u1" && !busy(r))], ["With a broker", list.filter((r) => r.holder === "broker")], ["With an underwriter", list.filter((r) => uw(r) && r.holder !== me.id)]] as [string, Row[]][]).filter((g) => g[1].length);
+  const opts = key === "" ? ["missing", "ready", "uw"] : key === "mine" && me.role === "assistant" ? ["missing", "ready"] : [];
+  const mark = (id: string) => setSel((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
+  const copy = async () => {
+    const use = picked ? list.filter((r) => sel.has(r.id)) : list, text = [["Number", "Business", "Broker", "Insured value", ...(shut ? ["Decision", "Decided by", "Reason"] : ["With", "Waiting", "Missing or suggested"])], ...use.map((r) => [r.id, r.insured, r.broker, String(r.value), ...(r.decided ? [DONE[r.decided.act], r.decided.by, r.decided.reason] : [r.holderName, r.waited, r.holder === "u1" ? r.gap.title : `Suggested: ${suggests(r.act)}`])])].map((c) => c.join("\t")).join("\n");
+    try { await navigator.clipboard.writeText(text); say(`Copied ${count(use.length, "row")}. Paste them into a spreadsheet.`); } catch { say("Your browser didn’t allow copying."); }
+  };
+  const pick = (id: string, t: string, cur: string, set: (v: string) => void, all: string, os: [string, string][]) => <label className={`ch ${cur ? "on" : ""}`}>{t}<select id={id} value={cur} onChange={(e) => set(e.target.value)}><option value="">{all}</option>{os.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>{cur && <button type="button" aria-label={`Clear ${t}`} onClick={(e) => { e.preventDefault(); set(""); }}><Ic n="x" s={13} /></button>}</label>;
+  const name = (r: Row, i: number) => <><td><input type="checkbox" aria-label={`Select ${r.insured}`} checked={sel.has(r.id)} onChange={() => mark(r.id)} /></td><td><Link className="who" href={r.decided ? `/records/${r.id}` : `/submissions/${r.id}`}><Av name={r.insured} i={i} /><span className="ell"><b>{r.insured}</b><span className="mut sm">{r.kind}</span></span></Link></td></>;
+  const value = (r: Row) => <td className="rr num">{r.value ? dollars(r.value) : <span className="mut">Not read yet</span>}{r.limit && <span className="red sm">Over the limit</span>}</td>;
+  const line = (r: Row) => {
+    const i = rows.indexOf(r), mine = r.holder === me.id;
+    if (busy(r)) return <tr key={r.id} className="busy">{name(r, i)}<td><span className="tag pill n pulse"><Ic n="paperclip" s={13} />Being read</span></td><td className="ell">{count(r.docs, "document")} received<span className="mut sm">{r.reading === "running" ? "The agents are working on it now." : "Next in line for the agents."}</span></td>{value(r)}<td>{r.waited}</td><td><Link className="btn" href={`/submissions/${r.id}`}>Open</Link></td></tr>;
+    const tag = r.reading === "failed" ? <span className="tag pill a"><Ic n="circle-alert" s={13} />Reading stopped</span> : r.holder !== "u1" ? <span className="tag pill n"><Ic n={r.holder === "broker" ? "mail" : "user-round"} s={13} />{r.holderName}</span> : r.stale ? <span className="tag pill a"><Ic n="circle-alert" s={13} />Check again</span> : r.settle ? <span className="tag pill a"><Ic n="circle-alert" s={13} />Settle {count(r.gap.settle, "answer")}</span> : r.asks ? <span className="tag pill a"><Ic n="circle-alert" s={13} />{r.gap.n ? `${count(r.gap.n, "thing")} missing` : "Ask the broker"}</span> : <span className="tag pill g"><Ic n="circle-check" s={13} />Ready</span>;
+    const prep = r.holder === "u1" || r.holder === "broker";
+    return <tr key={r.id}>{name(r, i)}<td>{tag}</td>
+      <td className="ell">{r.reading === "failed" ? <>Not finished<span className="mut sm">{r.error}</span></> : prep ? <>{r.gap.title.replace(/^The documents disagree about (.)/, (_, c) => c.toUpperCase())}<span className="mut sm">{r.gap.title.startsWith("The documents") && r.holder !== "broker" ? "The documents disagree. " : ""}{r.holder === "broker" ? `Email sent. Waiting for ${r.first}.` : r.settle ? `${r.first} replied. Choose the right answer.` : r.gap.note || (r.replied ? `${r.first}’s reply fills every gap` : r.why)}</span></> : <><Ai />Suggested: {suggests(r.act, r.first)}<span className="mut sm">{r.why}</span></>}</td>
+      {value(r)}<td>{r.holder === "broker" ? <span className="mut">With the broker</span> : <><span className={r.late ? "red" : ""}>{r.waited}</span>{!r.late && <span className="mut sm">Within 1 day</span>}</>}</td>
+      <td>{mine ? <Link className="btn" href={`/submissions/${r.id}${r.tab === "emails" && me.role === "assistant" ? "?tab=emails" : ""}`}>{me.role === "assistant" ? r.step : "Review and decide"}</Link> : r.holder === "broker" || me.role === "compliance" ? <Link className="btn" href={`/submissions/${r.id}`}>Open</Link> : <Remind key={String(r.nudged)} id={r.id} name={r.holderName} done={r.nudged} soft />}</td></tr>;
+  };
+  const legend = (g: Row[]) => { const l = g.filter((r) => r.late).length; return l ? <span className="mut sm" style={{ float: "right", fontWeight: 400 }}>{l} of {g.length} waiting over a day</span> : null; };
+  return <main className="list" id="main"><div className="hd"><div><span className="mut">{records ? "Compliance" : "Submissions"}</span><h1>{records ? "Decision records" : title}</h1></div><div style={{ display: "flex", gap: 12 }}><button className="btn" onClick={copy} disabled={!list.length}>{picked ? `Copy ${picked} selected` : "Copy list"}</button>{me.role !== "compliance" && <AddButton k>Add submission</AddButton>}</div></div>
+    <div className="figs top2"><span>{shut ? "Decided" : "Submissions"}<b>{list.length}</b></span><span>Insured value<b>{money(sum)}</b></span>
+      {shut ? <><span>Average first answer<b>{answers.length ? `${(answers.reduce((a, b) => a + b, 0) / answers.length).toFixed(1)} days` : "None"}</b></span>{against && key !== "against" ? <Link href="/submissions?show=against">Went against the agents<b>{against}<Ic n="arrow-right" s={14} /></b></Link> : <span>Went against the agents<b>{against}</b></span>}</>
+        : <>{over ? <button title="Show every wait" onClick={() => setOver(false)}>Waiting over a day<b>{late.length}<Ic n="x" s={14} /></b></button> : late.length && late.length < list.length ? <button title="Show only these" onClick={() => setOver(true)}>Waiting over a day<b>{late.length}<Ic n="arrow-right" s={14} /></b></button> : <span>Waiting over a day<b>{late.length}</b></span>}<span>Longest wait<b>{held.length ? span(Math.max(...held.map((r) => r.days))) : "None"}</b></span></>}</div>
+    <div className="tool"><label className="sr"><Ic n="search" s={14} /><input id="q" placeholder="Search..." value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search submissions" /></label>{opts.length > 0 && pick("status", "Status", status, setStatus, "Any", opts.map((k) => [k, OPEN[k][0]]))}{key !== "mine" && pick("person", "Person", person, setPerson, "Everyone", shut ? PEOPLE.slice(1) : PEOPLE)}</div>
+    <div className="w"><table><colgroup>{["k1", "k2", "k3", "", "k5", "k6", "k7"].map((c, i) => <col key={i} className={c} />)}</colgroup><thead><tr><th>{list.length > 0 && <input type="checkbox" aria-label="Select all" checked={picked === list.length} onChange={() => setSel(picked === list.length ? new Set() : new Set(list.map((r) => r.id)))} />}</th><th>Business</th><th>Status</th><th>{shut ? "Decided by, and why" : "Missing or suggested"}</th><th className="rr">Insured, $20m limit</th><th>{shut ? "First answer" : "Waiting"}</th><th>Next step</th></tr></thead>
+      <tbody>{groups.flatMap(([g, rs]) => [<tr className="g" key={g}><td /><td colSpan={6}>{g}{legend(rs)}</td></tr>, ...rs.map(line)])}
+        {shut && list.length > 0 && <><tr className="g"><td /><td colSpan={6}>{title}{list.some((r) => r.decided!.earlier) && <span className="mut sm" style={{ float: "right", fontWeight: 400 }}>Includes short sample records from before</span>}</td></tr>{list.map((r) => { const d = r.decided!; return <tr key={r.id}>{name(r, rows.indexOf(r))}<td><span className={`tag pill ${d.act === "quote" ? "g" : "n"}`}><Ic n={d.act === "quote" ? "circle-check" : "circle-x"} s={13} />{DONE[d.act]} {d.on}</span></td><td className="ell">{d.by}{d.differs && <> <span className="tag a" style={{ height: 18 }}>Against the agents</span></>}<span className="mut sm">{d.reason}</span></td>{value(r)}<td>{r.firstAnswer !== null && <><span className={r.firstAnswer > 1.04 ? "red" : ""}>{+r.firstAnswer.toFixed(1)} {+r.firstAnswer.toFixed(1) === 1 ? "day" : "days"}</span>{r.firstAnswer <= 1.04 && <span className="mut sm">Within 1 day</span>}</>}</td><td><Link className="btn" href={`/records/${r.id}`}>Open record</Link></td></tr>; })}</>}</tbody></table>
+      {!list.length && <p className="mut" style={{ padding: "40px var(--gut)" }}>{q ? `Nothing matches “${q}”.` : "Nothing here right now."}</p>}</div></main>;
+}

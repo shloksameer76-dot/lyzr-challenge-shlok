@@ -191,7 +191,7 @@ async function write(dir: string, docs: Doc[]) {
   }
 }
 const root = path.resolve("samples");
-fs.rmSync(root, { recursive: true, force: true });
+for (const s of samples) fs.rmSync(path.join(root, s.slug), { recursive: true, force: true });
 for (const s of samples) {
   const dir = path.join(root, s.slug);
   await write(dir, s.docs);

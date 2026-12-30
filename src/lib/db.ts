@@ -34,6 +34,8 @@ create table if not exists model_calls (at timestamptz not null default now(), o
 create index if not exists model_calls_at on model_calls (at);
 create table if not exists questions (at timestamptz not null default now(), asked_by text not null, question text not null, answer text);
 create table if not exists sign_in_attempts (at timestamptz not null default now(), key text not null);
+alter table submissions add column if not exists desk int not null default 1;
+alter table runs add column if not exists note text;
 create or replace function events_are_append_only() returns trigger as $$ begin raise exception 'The record can be added to but not changed'; end $$ language plpgsql;
 drop trigger if exists events_locked on events;
 create trigger events_locked before update or delete or truncate on events for each statement execute function events_are_append_only();

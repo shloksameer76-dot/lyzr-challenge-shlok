@@ -18,7 +18,7 @@ before(async () => {
 });
 after(() => fake.close());
 
-test("the inbox starts with the eight submissions in the brief", async () => assert.equal((await subs.listSubmissions()).length, 8));
+test("the desk starts with eight samples to work on and five earlier decisions", async () => { const all = await subs.listSubmissions(); assert.equal(all.filter((s) => s.docs).length, 8); assert.equal(all.filter((s) => s.last_decision).length, 5); });
 
 test("a clean file may be quoted", async () => {
   const { r } = await read("Tolland");
@@ -74,7 +74,36 @@ test("Delmar: ask, reply, settle, refer, decide, with a full record", async () =
   await assert.rejects(subs.setFact(x, maya, "area_sqft", 1, "5", "after the fact"), /has been decided/);
   await assert.rejects(pipe.runPipeline(x, actor, true), /has been decided/);
   const rec = await subs.getRecord(x), last = JSON.parse(rec.events.at(-1)!.payload);
-  assert.equal(rec.check.ok, true); assert.equal(last.differs, true); assert.equal(last.seen.documents.length, 7); assert.ok(last.seen.result.facts.length);
+  assert.equal(rec.check.ok, true); assert.equal(last.differs, false, "deciding a referral does not go against it"); assert.equal(last.seen.documents.length, 7); assert.ok(last.seen.result.facts.length);
+});
+test("a decision is sent to the policy system once, exactly as shown", async () => {
+  const x = await id("Delmar"), s = await subs.getSubmission(x), run = (await subs.getRun(x))!, d = (await subs.getRecord(x)).events.findLast((e) => e.type === "decided")!;
+  await assert.rejects(subs.sendToPolicySystem(x, sam), /Your role/);
+  await subs.sendToPolicySystem(x, maya);
+  const [row] = await db.q<{ fields: Record<string, string> }>("select fields from policy_entries where submission_id = $1", [x]);
+  assert.deepEqual(row.fields, subs.policyMessage(s, { decision: "quote", reason: JSON.parse(d.payload).reason, by: d.actor, at: d.at }, run.result));
+  assert.match(row.fields.Sprinklers, /Partial$/); assert.equal(row.fields["Insured value"], "$18,400,000");
+  await assert.rejects(subs.sendToPolicySystem(x, maya), /already been sent/);
+  await assert.rejects(subs.sendToPolicySystem(await id("Harlan"), maya), /no details behind it/);
+  await subs.markRead(x, sam); assert.equal((await subs.listSubmissions()).find((r) => r.id === x)!.read_by_compliance, true);
+});
+test("a corrected claim keeps its old amount, reruns the rules and survives a new read", async () => {
+  const { id: x, r } = await read("Benning"), loss = r.losses.reduce((a, b) => (b.incurred > a.incurred ? b : a));
+  await assert.rejects(subs.setAmount(x, maya, loss.id, "abc", "Broker said so"), /amount in dollars/);
+  await subs.setAmount(x, maya, loss.id, "$1", "The insurer closed it without payment");
+  let run = (await subs.getRun(x))!, now = run.result.losses.find((l) => l.id === loss.id)!;
+  assert.deepEqual([now.incurred, now.enteredBy!.previous, run.stale], [1, String(loss.incurred), true]);
+  assert.notDeepEqual(run.result.checks.find((c) => c.id === "G-06")!.detail, r.checks.find((c) => c.id === "G-06")!.detail);
+  await pipe.runPipeline(x, actor, true); run = (await subs.getRun(x))!; now = run.result.losses.find((l) => l.line === loss.line && l.doc === loss.doc)!;
+  assert.equal(now.incurred, 1);
+});
+test("a failed read carries on from the agent that failed", async () => {
+  const x = await id("Lakefront"), risk = await import("../src/lib/agents/risk");
+  await db.q("update runs set status = 'failed', stage = 'risk', stale = false where submission_id = $1", [x]);
+  const before = (await subs.getRun(x))!.result, calls = (await subs.getRecord(x)).events.filter((e) => e.type === "agent_finished").length;
+  await pipe.runPipeline(x, actor, false);
+  assert.ok(risk); assert.equal((await subs.getRecord(x)).events.filter((e) => e.type === "agent_finished").length, calls + 2, "only risk and triage ran again");
+  assert.deepEqual((await subs.getRun(x))!.result.facts, before.facts);
 });
 test("the record cannot be changed, and tampering shows", async () => {
   const x = await id("Delmar");
@@ -130,6 +159,23 @@ test("an underwriter cannot quote business two brokers sent", async () => {
   assert.equal((await subs.getSubmission(x)).status, "underwriter");
   assert.deepEqual((await subs.getRecord(x)).events.slice(-2).map((e) => e.type), ["decided", "reopened"]);
 });
+test("starting over sets out a new desk and keeps the old records", async () => {
+  const old = await id("Delmar"), n = (await subs.getRecord(old)).events.length;
+  await subs.startOver();
+  const all = await subs.listSubmissions();
+  assert.equal(all.length, 13); assert.ok(!all.some((s) => s.id === old)); assert.equal((await subs.getRecord(old)).events.length, n);
+  const tolland = all.find((s) => s.insured === "Tolland Furniture")!; // read before, from the same documents
+  assert.equal(tolland.status, "underwriter"); assert.ok((await subs.getRecord(tolland.id)).events.some((e) => e.type === "read_carried_over"));
+  await assert.rejects(subs.startOver(), /a moment ago/);
+});
+test("working days leave out weekends, both ways", async () => {
+  const { workingDays, workingDaysBefore } = await import("../src/lib/priority"), monday = new Date("2027-01-04T15:00:00Z");
+  for (const d of [0.2, 1.1, 2.6, 7.3]) assert.ok(Math.abs(workingDays(workingDaysBefore(monday, d), monday) - d) < 1e-6);
+  assert.equal(workingDaysBefore(monday, 1).toISOString().slice(0, 10), "2027-01-01");
+});
+test("what went wrong is said in words a person can act on", () => {
+  assert.match(gem.explain(Object.assign(new Error("quota"), { status: 429 })), /limit/); assert.match(gem.explain(Object.assign(new Error("API key not valid"), { status: 400 })), /key/); assert.match(gem.explain(Object.assign(new Error("x"), { status: 503 })), /overloaded/);
+});
 test("the Gemini client retries, repairs a bad answer once, and gives up cleanly", async () => {
   const { z } = await import("zod"), call = { system: "s", user: "u", output: z.object({ ok: z.boolean() }) }, none = async () => {};
   const ok = (t: string) => ({ status: "completed", output_text: t, steps: [{ type: "model_output", content: [{ type: "text", text: t }] }] }) as any;
@@ -137,5 +183,38 @@ test("the Gemini client retries, repairs a bad answer once, and gives up cleanly
   const r = await gem.runAgent(call, async () => { n++; if (n === 1) throw Object.assign(new Error("busy"), { status: 429 }); return n === 2 ? ok("{}") : ok('{"ok":true}'); }, none, none);
   assert.deepEqual([r.data, n], [{ ok: true }, 3]);
   n = 0; await assert.rejects(gem.runAgent(call, async () => { n++; throw Object.assign(new Error("bad key"), { status: 400 }); }, none, none)); assert.equal(n, 1);
-  n = 0; await assert.rejects(gem.runAgent(call, async () => { n++; throw Object.assign(new Error("down"), { status: 503 }); }, none, none)); assert.equal(n, 4);
+  n = 0; await assert.rejects(gem.runAgent(call, async () => { n++; throw Object.assign(new Error("down"), { status: 503 }); }, none, none), /down/); assert.equal(n, 9, "three tries on each of three models");
+});
+test("an overloaded model hands over to the next free one, and is then left alone", async () => {
+  const { z } = await import("zod"), call = { system: "s", user: "u", output: z.object({ ok: z.boolean() }) }, none = async () => {}, asked: string[] = [];
+  gem.rested();
+  const send = async (r: any) => { asked.push(r.model); if (r.model === gem.MODEL) throw Object.assign(new Error("high demand"), { status: 503 }); return { status: "completed", output_text: '{"ok":true}', steps: [], model: r.model } as any; };
+  const r = await gem.runAgent(call, send, none, none);
+  assert.deepEqual([asked, r.model, r.apiCalls], [[gem.MODEL, gem.MODEL, gem.MODEL, "gemini-3.8-flash"], "gemini-3.8-flash", 4]);
+  await gem.runAgent(call, send, none, none); assert.equal(asked.length, 5, "the busy model is not asked again straight away");
+  gem.rested();
+});
+test("facts about the whole business are kept once, and findings cite every side", async () => {
+  const { checkIntake } = await import("../src/lib/agents/intake"), { fullSources } = await import("../src/lib/agents/verification");
+  const docs = [{ ref: "D1", filename: "a.csv", sha256: "", lines: [1, 2, 3].map((n) => ({ n, text: "Printing" })) }, { ref: "D2", filename: "b.pdf", sha256: "", lines: [{ n: 1, text: "printing." }] }];
+  const occ = (doc: string, line: number) => ({ key: "occupancy" as const, location: line, value: "Printing", norm: "Printing", doc, line, quote: "Printing" });
+  assert.equal(checkIntake({ facts: [occ("D1", 1), occ("D1", 2), occ("D1", 3), occ("D2", 1)], losses: [], premiums: [], notes: [] }, docs).facts.length, 1);
+  const { r } = await read("Delmar"), sides = r.facts.filter((f) => f.key === "sprinklers" && f.location === 3).map((f) => f.id);
+  assert.ok(sides.length > 1);
+  const s = fullSources({ title: "Sprinklers at Akron", detail: "The documents disagree." }, [sides[0]], r).sources; assert.ok(sides.every((x) => s.includes(x)));
+  const gap = fullSources({ title: "Year built is missing", detail: "Not given for one location." }, [], { ...r, facts: r.facts.filter((f) => !(f.key === "year_built" && f.location === 3)) });
+  assert.deepEqual(gap.sources, ["G-01", r.facts.find((f) => f.key === "address" && f.location === 3)!.id]);
+  assert.equal(fullSources({ title: "Something else", detail: "" }, [], r).unsupported, true);
+});
+test("a saved run is used only for the same documents, and says so", async () => {
+  const fs = await import("node:fs"), saved = await import("../src/lib/saved-runs"), x = await id("Kessler"), { r } = { r: (await read("Kessler")).r };
+  const docs = (await subs.getDocs(x)).map(({ ref, filename, sha256 }) => ({ ref, filename, sha256 })), had = fs.existsSync("samples/saved-runs") ? fs.readdirSync("samples/saved-runs") : [];
+  if (saved.findSaved(docs)) return; // real saved runs are in the repository, and must not be overwritten
+  saved.writeSaved({ insured: "Kessler", readAt: "2026-12-30T10:00:00.000Z", models: ["m"], documents: docs, prompts: [], result: r });
+  try {
+    await pipe.applySaved(x, actor);
+    const run = (await subs.getRun(x))!; assert.equal(run.result.saved!.readAt, "2026-12-30T10:00:00.000Z"); assert.deepEqual(run.result.facts, r.facts);
+    assert.equal((await subs.getRecord(x)).events.at(-1)!.type, "saved_run_used");
+    assert.equal(saved.findSaved([...docs, { ref: "D9", filename: "x", sha256: "1" }]), undefined);
+  } finally { for (const f of fs.readdirSync("samples/saved-runs")) if (!had.includes(f)) fs.rmSync("samples/saved-runs/" + f); if (!had.length) fs.rmdirSync("samples/saved-runs"); }
 });

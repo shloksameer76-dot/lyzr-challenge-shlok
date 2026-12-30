@@ -14,11 +14,11 @@ export const asActor = (u: User): Actor => ({ name: u.name, role: u.title });
 const hashOf = (e: Omit<EventRow, "hash">) => sha256(JSON.stringify([e.submission_id, e.idx, e.at, e.actor, e.role, e.type, e.summary, e.payload, e.prev_hash]));
 
 /** Call inside a transaction. The row update on submissions makes concurrent writers take turns. */
-export async function append(q: Q, submissionId: string, actor: Actor, type: string, summary: string, payload: unknown = {}) {
+export async function append(q: Q, submissionId: string, actor: Actor, type: string, summary: string, payload: unknown = {}, at = new Date()) {
   const [s] = await q<{ idx: number }>("update submissions set next_event = next_event + 1 where id = $1 returning next_event - 1 as idx", [submissionId]);
   if (!s) throw new Error("Submission not found");
   const [prev] = await q<{ hash: string }>("select hash from events where submission_id = $1 and idx = $2", [submissionId, s.idx - 1]);
-  const e = { submission_id: submissionId, idx: s.idx, at: new Date().toISOString(), actor: actor.name, role: actor.role, type, summary, payload: JSON.stringify(payload), prev_hash: prev?.hash ?? "start" };
+  const e = { submission_id: submissionId, idx: s.idx, at: at.toISOString(), actor: actor.name, role: actor.role, type, summary, payload: JSON.stringify(payload), prev_hash: prev?.hash ?? "start" };
   await q("insert into events (submission_id, idx, at, actor, role, type, summary, payload, prev_hash, hash) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
     [e.submission_id, e.idx, e.at, e.actor, e.role, e.type, e.summary, e.payload, e.prev_hash, hashOf(e)]);
 }

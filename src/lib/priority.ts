@@ -18,19 +18,32 @@ export function workingDays(from: Date, to: Date): number {
   }
   return ms / DAY;
 }
+/** The moment that lies this many working days before another. */
+export function workingDaysBefore(to: Date, days: number): Date {
+  let t = to.getTime(), left = days * DAY;
+  while (left > 0) {
+    const start = Math.floor((t - 1) / DAY) * DAY, d = new Date(start).getUTCDay(), span = t - start;
+    if (d === 0 || d === 6) { t = start; continue; }
+    if (span >= left) return new Date(t - left);
+    left -= span; t = start;
+  }
+  return new Date(t);
+}
+/** Working days the broker has been waiting for us: since their last message, and not while we wait for them. */
+export const daysWaiting = (s: Pick<ListRow, "received_at" | "replied_at">, now = new Date()) => workingDays(new Date(s.replied_at ?? s.received_at), now);
 export function urgency(s: ListRow, now = new Date()) {
-  const waited = workingDays(new Date(s.received_at), now), facts = s.result?.facts ?? [];
+  const waited = s.status === "broker" ? 0 : daysWaiting(s, now), facts = s.result?.facts ?? [];
   const rivals = bestFact(facts, "competing_insurers")?.norm === "yes";
   const starts = s.effective_date ? Math.ceil((Date.parse(s.effective_date) - now.getTime()) / DAY) : undefined;
   const action = s.result?.recommendation?.action;
   const why: string[] = [];
-  let score = s.first_response_at ? 0 : waited * 3;
-  if (!s.first_response_at && waited > TARGET_DAYS) why.push(WHY.late);
+  let score = waited * 3;
+  if (waited > TARGET_DAYS) why.push(WHY.late);
   if (rivals) { score += 3; why.push(WHY.rivals); }
   if (starts !== undefined && starts <= 30) { score += starts <= 21 ? 4 : 2; why.push(WHY.starts(starts)); }
   if (action === "quote") score += 2;
   if (action === "decline") score -= 3;
-  return { score, why, late: !s.first_response_at && waited > TARGET_DAYS };
+  return { score, why, late: waited > TARGET_DAYS, waited, rivals, starts };
 }
 export function ago(d: Date | string, now = new Date()) {
   const m = Math.max(0, Math.round((now.getTime() - new Date(d).getTime()) / 60_000));

@@ -7,6 +7,8 @@
     "build": "next build",
     "start": "next start",
     "samples": "tsx scripts/make-samples.ts",
+    "drop-ins": "tsx scripts/make-drop-ins.ts",
+    "save-runs": "tsx scripts/save-runs.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

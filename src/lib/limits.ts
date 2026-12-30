@@ -9,7 +9,7 @@ export class QuotaError extends Error {}
 const DAY = "date_trunc('day', now() at time zone 'America/Los_Angeles') at time zone 'America/Los_Angeles'";
 
 /** Takes a slot for one request. Waits for the minute limit, and refuses once the day's limit is used. */
-export async function takeSlot(maxWaitMs = 90_000): Promise<void> {
+export async function takeSlot(maxWaitMs = 90_000, onWait?: (ms: number) => unknown): Promise<void> {
   const until = Date.now() + maxWaitMs;
   for (;;) {
     const wait = await tx(async (t) => {
@@ -23,6 +23,7 @@ export async function takeSlot(maxWaitMs = 90_000): Promise<void> {
     });
     if (!wait) return;
     if (Date.now() + wait > until) throw new QuotaError("The agents are busy. Try again in a minute.");
+    await onWait?.(wait);
     await new Promise((r) => setTimeout(r, wait));
   }
 }

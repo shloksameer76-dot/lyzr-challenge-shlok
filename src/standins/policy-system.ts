@@ -1,6 +1,6 @@
 /**
  * Stand-in for Tarnfield's policy administration system and its hazard data service.
- * The product only reads from it, and writes back one thing: a decision a person has made (see db.ts, ps_decisions).
+ * The product only reads from it, and writes back one thing: a decision a person has made (see policy_entries in db.ts).
  * To connect the real system, replace the functions in this file.
  */
 import data from "./policy-system.json";

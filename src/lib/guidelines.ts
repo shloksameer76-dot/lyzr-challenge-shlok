@@ -94,7 +94,7 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
   if (tiv.used.length) add("G-02", tiv.total > LIMITS.underwriterTiv ? "refer" : "pass", `Total insured value is ${money(tiv.total)}. The underwriter limit is ${money(LIMITS.underwriterTiv)}.`, tiv.used);
 
   const occupancy = bestFact(facts, "occupancy");
-  const needsSprinklers = /storage|warehouse|manufactur|process|print|wood|machine|plant/i.test(occupancy?.value ?? "");
+  const needsSprinklers = /storage|warehouse|manufactur|process|print|wood|machine|plant|brew|bottl/i.test(occupancy?.value ?? "");
   for (const l of locs) {
     const s = factsFor(facts, "sprinklers", l), settled = s.find((f) => f.enteredBy), area = bestFact(facts, "area_sqft", l);
     const levels = (settled ? [settled] : s).map((f) => f.norm).filter(Boolean);

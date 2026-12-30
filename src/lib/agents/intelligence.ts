@@ -46,7 +46,7 @@ export async function intelligenceAgent(question: string, current?: string): Pro
   const sources = [...new Set(r.data.sources)].flatMap((ref) => {
     if (seen.has(ref)) return [{ ref, label: seen.get(ref)!, href: `/submissions/${ref}` }];
     const h = records.get(ref);
-    return h ? [{ ref, label: h.title, href: h.kind === "guideline" ? `/guide#${ref}` : "/policy-system" }] : [];
+    return h ? [{ ref, label: h.title, href: h.kind === "guideline" ? `/guide#${ref}` : "/guide" }] : [];
   });
   return { answer: r.data.answer, sources };
 }

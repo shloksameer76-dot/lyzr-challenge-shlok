@@ -1,57 +1,47 @@
 import { notFound } from "next/navigation";
-import { CaseView, type CaseProps } from "@/components/case-view";
+import { FileView, type FileProps } from "@/components/file-view";
 import { requireUser } from "@/lib/auth";
-import { statusLabel } from "@/lib/copy";
-import { MAY_DECIDE, MAY_PREPARE, isClosed, type Decision } from "@/lib/domain";
-import { allowedActions, conflictsIn, guidelineHit, lossSummary, missingFacts, totalInsuredValue } from "@/lib/guidelines";
 import { whatChanged } from "@/lib/changes";
-import { ago, queueFor, urgency, waiting, when } from "@/lib/priority";
-import { getDocs, getEarlierResult, getRecord, getRun, getSubmission, listSubmissions, mayReopen, policyEntryFields, sampleMeta, twinsOf, unreadable, whyNot } from "@/lib/submissions";
+import { getDesk, hasReply } from "@/lib/desk";
+import { MAY_PREPARE, isClosed, type Decision } from "@/lib/domain";
+import { savedFor } from "@/lib/agents/orchestrator";
+import { longDate } from "@/lib/schedule";
+import { sampleMode } from "@/lib/gemini";
+import { conflictsIn, guidelineHit, lossSummary, missingFacts, totalInsuredValue } from "@/lib/guidelines";
+import { when } from "@/lib/priority";
+import { getDocs, getEarlierResult, getRecord, getRun, getSubmission, isLive, listSubmissions, mayReopen, policyMessage, twinsOf, whyNot } from "@/lib/submissions";
+import { guideRows, tabName, toRow } from "@/lib/view";
 import { hazardFor } from "@/standins/policy-system";
 
-export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) { return { title: (await getSubmission((await params).id))?.insured ?? "Submission" }; }
+type Params = { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; src?: string }> };
+export async function generateMetadata({ params }: Params) { return { title: (await getSubmission((await params).id))?.insured || "Submission" }; }
 
-export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  const user = await requireUser(), { id } = await params;
-  const s = await getSubmission(id);
+export default async function Page({ params, searchParams }: Params) {
+  const user = await requireUser(), { id } = await params, { tab, src } = await searchParams, desk = await getDesk(), s = desk.subs.find((x) => x.id === id);
   if (!s) notFound();
-  const [docs, run, record, rows] = await Promise.all([getDocs(id), getRun(id), getRecord(id), listSubmissions()]);
-  const result = run?.result, facts = result?.facts ?? [];
-  const row = rows.find((r) => r.id === id)!;
-  const last = record.events.findLast((e) => e.type === "decided");
-  const asked = record.events.findLast((e) => e.type === "broker_asked");
-  const guide = [...new Set((result?.checks ?? []).map((c) => c.id).concat((result?.risk.factors ?? []).flatMap((f) => f.appetite)))].flatMap((g) => guidelineHit(g) ?? []);
-  const hazards = (result?.checks ?? []).flatMap((c) => c.sources).filter((x) => x.startsWith("H-"));
+  const [docs, run, record] = await Promise.all([getDocs(id), getRun(id), getRecord(id)]), result = run?.result ?? null, facts = result?.facts ?? [], row = toRow(s, desk.subs, desk.now);
+  const saved = !run || run.status === "failed" ? await savedFor(id) : undefined;
+  const p = record.events.map((e) => ({ ...e, p: JSON.parse(e.payload) })), name = (ref: string) => tabName(docs.find((d) => d.ref === ref)?.filename ?? ref, row.first);
   const known = new Set((result?.records ?? []).map((r) => r.ref));
-  const extra = facts.filter((f) => f.key === "address").flatMap((f) => { const h = hazardFor(f.value); return h && hazards.includes(h.ref) && !known.has(h.ref) ? [{ ref: h.ref, kind: "hazard" as const, title: h.address, body: `Flood zone ${h.flood_zone}. Fire protection class ${h.fire_protection_class}.` }] : []; });
-  const closed = isClosed(s.status);
-  const earlier = run && run.version > 1 && run.status === "done" && !run.stale ? await getEarlierResult(id, run.version) : undefined;
-  const queue = queueFor(user, rows), here = queue.findIndex((r) => r.id === id), after = queue[here + 1] ?? queue.find((r) => r.id !== id);
-  const props: CaseProps = {
-    s: { id, insured: s.insured, subject: s.subject, broker: s.broker, contact: s.contact, email: s.email, status: s.status, statusText: statusLabel(s.status), received: ago(s.received_at), waiting: closed ? null : (waiting(s) ?? null), entryRef: s.entry_ref, mine: s.owner_id === user.id, why: closed ? [] : urgency(row).why },
-    docs: docs.map(({ id: docId, ref, filename, lines }) => ({ id: docId, ref, filename, lines })),
-    run: run ? { version: run.version, status: run.status, stage: run.stage, stale: run.stale, error: run.error } : null,
-    result: result ?? null,
-    records: [...(result?.records ?? []), ...extra, ...guide.filter((g) => !known.has(g.ref))],
-    conflicts: conflictsIn(facts), missing: facts.length ? missingFacts(facts) : [],
-    totals: { tiv: totalInsuredValue(facts).total, ...lossSummary(result?.losses ?? [], result?.premiums ?? []) },
-    changes: earlier && result ? whatChanged(earlier, result) : [],
-    unreadable: unreadable(docs),
-    twins: closed ? [] : twinsOf(s, rows).map((r) => ({ id: r.id, broker: r.broker })),
-    reopen: closed && mayReopen(user, last?.actor),
-    next: after ? { id: after.id, insured: after.insured } : null,
-    history: record.events.filter((e) => e.type !== "looked_up").map((e) => ({ idx: e.idx, summary: e.summary, by: e.actor, at: when(e.at), person: e.role !== "agent" && e.role !== "system" })).reverse(),
-    entry: result ? policyEntryFields(result) : {},
-    rulesAllow: result ? allowedActions(result.checks) : [],
-    can: {
-      prepare: MAY_PREPARE.includes(user.role) && !closed,
-      decide: MAY_DECIDE[user.role].length > 0 && !closed && (s.status === "underwriter" || s.status === "referred"),
-      blocked: Object.fromEntries((["quote", "decline", "refer"] as Decision[]).map((d) => [d, result ? whyNot(d, user, s, result, twinsOf(s, rows).length) ?? null : null])) as CaseProps["can"]["blocked"],
-    },
-    role: user.role,
-    sampleReply: !!s.sample && !!sampleMeta(s.sample).reply && !docs.some((d) => d.filename === "Broker's reply"),
-    decided: last ? { summary: last.summary, by: `${last.actor}, ${last.role}`, at: when(last.at), reason: JSON.parse(last.payload).reason, differs: JSON.parse(last.payload).differs } : null,
-    asked: asked && s.status === "broker" ? { at: when(asked.at), by: asked.actor, body: JSON.parse(asked.payload).body } : null,
+  const hazards = facts.filter((f) => f.key === "address").flatMap((f) => { const h = hazardFor(f.value); return h && !known.has(h.ref) && known.add(h.ref) ? [{ ref: h.ref, kind: "hazard" as const, title: h.address, body: `Flood zone ${h.flood_zone}. Fire protection class ${h.fire_protection_class}, where 1 is best and 10 is worst.` }] : []; });
+  const cited = [...new Set([...(result?.findings ?? []), ...(result?.recommendation?.reasons ?? []), ...(result?.recommendation?.counterpoints ?? []), ...(result?.risk.factors ?? [])].flatMap((x) => x.sources))].flatMap((g) => guidelineHit(g) ?? []).filter((g) => !known.has(g.ref));
+  const decisions = p.filter((e) => e.type === "decided"), last = decisions.at(-1), closed = isClosed(s.status), sent = p.findLast((e) => e.type === "sent_to_policy_system"), sentNow = sent && last && sent.idx > last.idx ? sent : undefined;
+  const earlier = run && run.version > 1 && run.status === "done" && !run.stale ? await getEarlierResult(id, run.version) : undefined, twins = closed ? [] : twinsOf(s, desk.subs);
+  const files = (list: { ref: string; filename: string }[]) => (list ?? []).filter((d) => !/^Broker's /.test(d.filename)).map((d) => ({ ref: d.ref, name: d.filename }));
+  const props: FileProps = {
+    row, me: { id: user.id, name: user.name, role: user.role }, start: { tab: tab === "emails" || tab === "record" ? tab : "overview", src },
+    docs: docs.map(({ id: key, ref, filename, lines }) => ({ id: key, ref, filename, lines, name: name(ref) })),
+    run: run ? { version: run.version, status: run.status, stage: run.stage, stale: run.stale, error: run.error, note: run.note } : null, noKey: !run && sampleMode() && !s.sample, live: isLive(result), result, saved: saved ? longDate(saved.readAt.slice(0, 10)) : null,
+    records: [...(result?.records ?? []), ...hazards, ...cited], conflicts: conflictsIn(facts), missing: facts.length ? missingFacts(facts) : [], guide: result ? guideRows(result, name) : [],
+    totals: { value: totalInsuredValue(facts).total, ...lossSummary(result?.losses ?? [], result?.premiums ?? []) }, changes: earlier && result ? whatChanged(earlier, result) : [], twins: twins.map((t) => ({ id: t.id, broker: t.broker })),
+    blocked: Object.fromEntries((["quote", "decline", "refer"] as Decision[]).map((d) => [d, result ? (whyNot(d, user, s, result, twins.length) ?? null) : null])) as FileProps["blocked"],
+    mail: p.flatMap((e): FileProps["mail"] => e.type === "received" ? [{ who: `${s.contact}, ${s.broker}`, at: when(e.at), subject: s.subject, body: s.body, files: files(e.p.documents) }]
+      : e.type === "broker_asked" ? [{ who: `${e.actor} to ${s.contact}`, at: when(e.at), subject: e.p.subject, body: e.p.body, files: [] }]
+      : e.type === "reply_added" ? [{ who: `${s.contact}, ${s.broker}`, at: when(e.at), subject: "", body: (e.p.documents ?? []).filter((d: { filename: string }) => d.filename === "Broker's reply").map((d: { ref: string }) => docs.find((x) => x.ref === d.ref)?.lines.map((l) => l.text).join("\n\n")).join("\n"), files: files(e.p.documents) }] : []),
+    log: p.filter((e) => e.type !== "looked_up").map((e) => ({ at: when(e.at), who: e.role === "system" ? "CaseReady" : e.actor, what: e.summary, why: e.p.reason ?? "", before: e.type === "detail_changed" && e.p.before ? String(e.p.before) : "" })),
+    referral: s.status === "referred" && last ? { by: last.actor, reason: last.p.reason } : null, sampleReply: s.status === "broker" && hasReply(s) && !s.replied_at,
+    decided: closed && last ? { by: last.actor, reason: last.p.reason, act: last.p.decision } : null, reopen: closed && mayReopen(user, last?.actor),
+    send: closed && last && result && MAY_PREPARE.includes(user.role) ? { fields: policyMessage(s, { decision: last.p.decision, reason: last.p.reason, by: last.actor, at: last.at }, result) } : null, sent: sentNow ? { ref: sentNow.p.ref, by: sentNow.actor, at: when(sentNow.at) } : null,
   };
-  return <CaseView {...props} />;
+  return <FileView key={id + user.id} {...props} />;
 }

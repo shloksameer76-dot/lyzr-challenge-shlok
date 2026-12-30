@@ -23,6 +23,11 @@ export async function signIn(userId: string, password: string): Promise<string |
     await q("insert into sign_in_attempts (key) values ($1)", [ip]);
     return "Wrong password.";
   }
+  await become(user.id);
+}
+export async function become(userId: string) {
+  const user = USERS.find((u) => u.id === userId);
+  if (!user) return;
   const body = `${user.id}.${Date.now() + HOURS * 3_600_000}`;
   (await cookies()).set(COOKIE, `${body}.${sign(body)}`, { httpOnly: true, sameSite: "lax", secure: !!process.env.VERCEL, path: "/", maxAge: HOURS * 3600 });
 }

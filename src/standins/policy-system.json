@@ -29,6 +29,8 @@
     { "ref": "H-09", "address": "300 Mill Street, Lancaster, PA 17603", "flood_zone": "X", "fire_protection_class": 3 },
     { "ref": "H-10", "address": "18 Station Square, York, PA 17401", "flood_zone": "X", "fire_protection_class": 3 },
     { "ref": "H-11", "address": "2 Garrison Road, Carlisle, PA 17013", "flood_zone": "X", "fire_protection_class": 4 },
-    { "ref": "H-12", "address": "840 Orchard Park Drive, Reading, PA 19605", "flood_zone": "X", "fire_protection_class": 3 }
+    { "ref": "H-12", "address": "840 Orchard Park Drive, Reading, PA 19605", "flood_zone": "X", "fire_protection_class": 3 },
+    { "ref": "H-15", "address": "2714 Spring Grove Avenue, Cincinnati, OH 45225", "flood_zone": "X", "fire_protection_class": 2 },
+    { "ref": "H-16", "address": "415 Russell Street, Covington, KY 41011", "flood_zone": "X", "fire_protection_class": 3 }
   ]
 }
