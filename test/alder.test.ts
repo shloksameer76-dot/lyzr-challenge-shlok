@@ -15,6 +15,12 @@ const add = async () => {
 };
 const asked = async () => { const id = await add(); await subs.askBroker(id, maya, "Two questions", "Could you tell us about the roof and the sprinklers?"); return id; };
 
+test("Try a sample adds the same files as dropping them in, once, and falls back to the saved read", async () => {
+  const x = await subs.addTrySample(maya), saved = await pipe.savedFor(x.id); assert.equal(x.there, false); assert.ok(saved, "the fingerprints are those of the saved read");
+  assert.deepEqual((await subs.getDocs(x.id)).map((d) => d.filename), ["Broker's email", "2_application.pdf", "3_schedule_of_values.xlsx", "4_loss_run.csv"]);
+  await pipe.applySaved(x.id, actor); assert.ok((await subs.getRun(x.id))!.result.saved, "a saved read is labelled"); await assert.rejects(subs.addTrySample(USERS[3]), /Your role/);
+  const again = await subs.addTrySample(maya); assert.equal(again.there, true);
+});
 test("the first saved read is used, and its letter ties each answer about the sprinklers to a document", async () => {
   const rec = (await subs.getRun(await add()))!.result.recommendation!;
   assert.equal(rec.action, "ask_broker"); assert.equal(rec.questions.length, 2); assert.match(rec.broker_email.body, /The building list says full and the application says partial\. Which is right\?/); assert.match(rec.broker_email.body, /roof/);

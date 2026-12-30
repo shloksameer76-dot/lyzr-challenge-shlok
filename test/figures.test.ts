@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { USERS } from "../src/lib/domain";
 import { startFake } from "./fake-gemini";
+import { agree } from "./agree";
 
 process.env.PGLITE_DIR = "memory"; process.env.GEMINI_API_KEY = "test"; process.env.SAVED_RUNS_DIR = "/tmp/caseready-no-saved-runs"; process.env.GEMINI_RPM = "10000"; process.env.GEMINI_RPD = "10000";
 let fake: Awaited<ReturnType<typeof startFake>>, subs: typeof import("../src/lib/submissions"), pipe: typeof import("../src/lib/agents/orchestrator"), desk: typeof import("../src/lib/desk"), filters: typeof import("../src/lib/filters"), fig: typeof import("../src/lib/figures"), path: typeof import("../src/lib/path");
@@ -15,24 +16,6 @@ before(async () => {
 });
 after(() => fake.close());
 
-async function agree() {
-  const { rows, subs: all } = await desk.getDesk(), F = await desk.getFigures(), list = (key: string, me = maya) => filters.listed(rows, key, me), ids = (x: { id: string }[]) => x.map((r) => r.id).sort();
-  assert.deepEqual(ids(F.open), ids(list(""))); assert.deepEqual(ids(F.late), ids(list("over"))); assert.deepEqual(ids(F.decided), ids(list("decided"))); assert.deepEqual(ids(F.week), ids(list("week"))); assert.deepEqual(ids(F.against), ids(list("againstweek")));
-  for (const [key, who] of [["maya", "u1"], ["rob", "u2"], ["ingrid", "u3"], ["brokers", "broker"]]) assert.deepEqual(ids(F.held(who)), ids(list(key)));
-  assert.equal(F.matched.length + F.against.length, F.week.length); assert.equal(F.deciders.reduce((n, d) => n + d.rows.length, 0), F.week.length);
-  // Every submission is in one outcome, and the outcomes add up to everything insured.
-  assert.deepEqual(ids(F.outcomes.flatMap((o) => o.rows)), ids(rows)); assert.equal(F.outcomes.reduce((n, o) => n + o.value, 0), fig.total(rows)); assert.equal(F.value, fig.total(list("")));
-  // Every open submission stands in one group, and every referral, decline and quote against the agents is listed once.
-  assert.deepEqual(ids(F.way.flatMap((w) => w.rows)), ids(F.open)); assert.equal(F.way.reduce((n, w) => n + w.value, 0), F.value); assert.ok(F.against.every((r) => F.notable.some((t) => t.r.id === r.id)));
-  assert.equal(F.brokers.reduce((n, b) => n + b.rows.length, 0), rows.length); assert.equal(F.replied.length <= F.asked.length, true);
-  // The reads on Intelligence are the ones Home counts, and their times give the same average.
-  assert.equal(F.reads.length, F.work.done.length); assert.equal(F.work.documents, all.filter((s) => s.run_status === "done").reduce((n, s) => n + s.docs, 0));
-  const secs = F.reads.flatMap((x) => (x.secs === null ? [] : [x.secs])); assert.ok(Math.abs((F.work.average ?? 0) - (fig.mean(secs) ?? 0)) < 1e-9);
-  for (const x of F.points(rows)) assert.equal(x.n, F.reads.find((y) => y.r.id === x.r.id)!.points);
-  // The policy system: every decided submission is sent, waiting, or a short sample record, and never two of these.
-  assert.deepEqual(ids([...F.policy.waiting.map((w) => w.r), ...F.policy.sent.filter((x) => !x.reopened).map((x) => x.r), ...F.policy.short]), ids(list("decided"))); assert.deepEqual(ids(F.unread), ids(list("read")));
-  return F;
-}
 test("every page agrees on an unread desk", async () => { const F = await agree(); assert.deepEqual([F.open.length, F.week.length, F.work.done.length, F.asked.length], [8, 5, 0, 0]); assert.equal(F.average!.toFixed(1), "0.9"); });
 test("every page still agrees after a full day's work", async () => {
   for (const s of (await subs.listSubmissions()).filter((x) => x.docs)) await pipe.runPipeline(s.id, actor, false);

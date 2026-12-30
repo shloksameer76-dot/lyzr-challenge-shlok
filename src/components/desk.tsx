@@ -2,7 +2,7 @@
 /** What stays in place while people move around: messages, the add dialog, answers, and keeping the agents at work on new files. */
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { createAction, remindAction, sampleReplyAction, startOverAction } from "@/app/actions";
+import { createAction, remindAction, sampleReplyAction, startOverAction, trySampleAction } from "@/app/actions";
 import { Ic } from "./icons";
 
 type Say = { text: string; action?: [label: string, run: () => void] };
@@ -80,6 +80,11 @@ export function ReadLive({ id, read }: { id: string; read?: () => Promise<unknow
 }
 
 /* Adding a submission */
+/** One click for people who bring no files: the sample broker's email and documents are added, and the agents read them. */
+export function TrySample({ children, done, cls = "lk" }: { children: React.ReactNode; done?: () => void; cls?: string }) {
+  const router = useRouter(), [busy, start] = useTransition();
+  return <button type="button" className={cls} disabled={busy} onClick={() => start(async () => { const r = await trySampleAction(); if (r.error) { say(r.error); return; } done?.(); router.push(`/submissions/${r.id}`); if (r.there) setTimeout(() => say("The sample is already on your desk, so here it is."), 900); })}>{busy ? "Adding the sample" : children}</button>;
+}
 const TYPES = ".pdf,.xlsx,.csv,.txt,.eml", squash = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
 /** A saved email fills in the form. One with parts inside it is kept as a document instead. */
 async function asEmail(f: File) {
@@ -125,6 +130,7 @@ function Add({ brokers }: { brokers: string[] }) {
   return <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}><form className="dlg wide" role="dialog" aria-label="Add a submission" onSubmit={(e) => { e.preventDefault(); submit(); }}>
     <h2>Add a submission</h2><p className="mut">The files are stored as they arrived, and the agents start reading as soon as you add them. Use fictional details only.</p>
     <label className={`zone ${over ? "over" : ""}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={() => setOver(false)}><input type="file" multiple accept={TYPES} onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} /><span style={{ color: "var(--ink)" }}>Drop the broker’s files here, or choose them</span><br /><span className="sm">PDF, Excel, CSV, text or a saved email. Up to 4 MB together.</span></label>
+    {!files.length && !used && <div className="try"><span><b>No files to hand?</b><br /><span className="mut sm">Alder Creek Brewing: a broker’s email and three documents, all made up. The agents start reading at once.</span></span><TrySample cls="btn" done={() => setOpen(false)}>Try a sample</TrySample></div>}
     {(files.length > 0 || used) && <div className="files">{used && <span>{used}<span className="mut sm" style={{ border: 0, padding: 0 }}>Used as the broker’s email</span></span>}{files.map((x) => <span key={x.name}>{x.name}<button type="button" className="mut" aria-label={`Remove ${x.name}`} onClick={() => setFiles((v) => v.filter((y) => y !== x))}><Ic n="x" s={14} /></button></span>)}</div>}
     <div className="row2"><label>Business<input value={f.insured} onChange={set("insured")} maxLength={120} placeholder="Leave blank and the agents will read it" /></label><label>Broker<input value={f.broker} onChange={set("broker")} list="brokers" required maxLength={120} /><datalist id="brokers">{brokers.map((b) => <option key={b} value={b} />)}</datalist></label></div>
     <div className="row2"><label>Broker contact<input value={f.contact} onChange={set("contact")} maxLength={120} /></label><label>Their email<input value={f.email} onChange={set("email")} type="email" maxLength={200} /></label></div>
@@ -144,8 +150,8 @@ export function StartOver() {
   const [sure, setSure] = useState(false), [busy, start] = useTransition();
   return sure ? <><span>Set the samples out again?</span><button className="p on" disabled={busy} onClick={() => start(async () => { const r = await startOverAction(); setSure(false); if (r?.error) say(r.error); })}>{busy ? "One moment" : "Yes"}</button><button className="p" onClick={() => setSure(false)}>No</button></> : <button className="p" onClick={() => setSure(true)}>Start over</button>;
 }
-/** The line on Home that takes files, or finds a business. */
+/** The line on Home that takes files, or finds a business. Under it, a way in for people who bring none. */
 export function DropBar() {
   const router = useRouter(), [q, setQ] = useState("");
-  return <form className="drop" id="drop" onSubmit={(e) => { e.preventDefault(); router.push(`/submissions?q=${encodeURIComponent(q.trim())}`); }}><Ic n="paperclip" s={18} /><input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a business" placeholder="Drop a broker’s files here, or find a business" /><button type="button" className="btn" onClick={() => openAdd()}>Add submission</button></form>;
+  return <><form className="drop" id="drop" onSubmit={(e) => { e.preventDefault(); router.push(`/submissions?q=${encodeURIComponent(q.trim())}`); }}><Ic n="paperclip" s={18} /><input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a business" placeholder="Drop a broker’s files here, or find a business" /><button type="button" className="btn" onClick={() => openAdd()}>Add submission</button></form><p className="tryline">No files to hand? <TrySample>Try a sample</TrySample> and watch the agents read it.</p></>;
 }

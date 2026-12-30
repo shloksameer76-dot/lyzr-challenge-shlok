@@ -56,6 +56,11 @@ export async function decideAction(id: string, d: Decision, reason: string, vers
 export async function sampleReplyAction(id: string) { return act((u) => subs.addSampleReply(id, u)); }
 export async function useSampleReplyAction(id: string) { return act((u) => subs.useSampleReply(id, u)); }
 export async function replyAction(id: string, f: FormData) { return act(async (u) => subs.addReply(id, u, text(f, "body"), await uploads(f))); }
+export async function trySampleAction(): Promise<Result & { there?: boolean }> {
+  let there = false;
+  const r = await act(async (u) => { const x = await subs.addTrySample(u); there = x.there; return x.id; });
+  return { ...r, there };
+}
 export async function createAction(f: FormData) {
   return act(async (u) => {
     if (!MAY_PREPARE.includes(u.role)) throw new subs.UserError("Your role can view submissions but not add them.");

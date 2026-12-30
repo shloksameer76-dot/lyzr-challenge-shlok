@@ -39,7 +39,12 @@ export async function POST(req: Request) {
       await couldNotStart(id, e.message);
       return Response.json({ error: e.message, limit: true }, { status: 429 });
     }
-    if (e instanceof BusyError) return Response.json({ error: e.message, again: await mayTryAgain(id) }, { status: 503 });
+    if (e instanceof BusyError) {
+      const more = await mayTryAgain(id), kept = !more && reread !== true ? await savedFor(id) : undefined;
+      // Gemini stayed busy. A first read of files we have a saved run for does not have to end there.
+      if (kept) { await applySaved(id, by); if (setup) await stageSample(id); return Response.json({ note: `${e.message} This uses the saved run of the same files from ${longDate(kept.readAt.slice(0, 10))}.` }); }
+      return Response.json({ error: e.message, again: more }, { status: 503 });
+    }
     if (e instanceof NoKeyError) return Response.json({ error: e.message }, { status: 409 });
     if (!(e instanceof UserError)) console.error(e);
     return Response.json({ error: e instanceof UserError ? e.message : "The read did not finish. Try again." }, { status: 422 });

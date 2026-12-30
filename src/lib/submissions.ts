@@ -12,7 +12,7 @@ import { placeName } from "./schedule";
 import { workingDaysBefore } from "./priority";
 import { evenTitles } from "./words";
 import { origin, visitor } from "./visitor";
-import { SYSTEM, append, asActor, verifyChain, type Actor, type EventRow } from "./record";
+import { SYSTEM, append, asActor, asOf, moment, verifyChain, type Actor, type EventRow } from "./record";
 
 export type Submission = {
   id: string; insured: string; subject: string; broker: string; contact: string; email: string; body: string; received_at: Date; status: Status;
@@ -142,6 +142,34 @@ export async function stageSample(id: string) {
   if (to === "senior" && run) await decide(id, by("u2"), "refer", "Good operator and light claims, but the values are over my limit and I want your view on the ammonia and the panels.", run.version);
 }
 
+/**
+ * One sample is finished before anyone arrives, so that Compliance has a whole record to read. The agents' two reads are real ones, saved earlier.
+ * What the people did was written for the sample. It goes through the same functions as real work, dated earlier in the week.
+ */
+export const FINISHED = "marrow-street-logistics";
+async function finishSample(id: string) {
+  const { applySaved, savedFor, goOn } = await import("./agents/orchestrator"), by = (n: string) => USERS.find((u) => u.id === n)!, maya = by("u1"), rob = by("u2"), now = new Date();
+  const on = { arrived: 2.2, read: 2.17, asked: 2, replied: 1.2, reread: 1.17, called: 0.9, passed: 0.88, decided: 0.04, sent: 0.02 }, ago = (k: keyof typeof on) => workingDaysBefore(now, on[k]), step = <T>(k: keyof typeof on, fn: () => Promise<T>) => asOf(ago(k), fn);
+  await step("read", () => tx((t) => append(t, id, SYSTEM, "sample_setup", "This is a sample record. The agents’ reads are real and were saved earlier. The steps people took were written for the sample")));
+  await step("read", () => applySaved(id, SYSTEM));
+  const mail = (await getRun(id))!.result.recommendation!.broker_email;
+  await step("asked", () => askBroker(id, maya, mail.subject, mail.body));
+  await step("replied", () => addSampleReply(id, maya));
+  if (await savedFor(id)) {
+    await step("reread", () => applySaved(id, SYSTEM));
+    await step("called", () => setFact(id, maya, "occupancy", 0, "General warehouse, with foam mattresses on high racks at Alder Avenue", "Called Gareth to check what is stored. A mattress maker moved into Alder Avenue in November."));
+    await step("called", () => goOn(id, asActor(maya)));
+    await step("passed", () => passToUnderwriter(id, maya));
+    await step("decided", async () => decide(id, rob, "decline", "Foam mattresses on high racks burn fast and hot, in a joisted masonry building. The sprinkler test shows the system works, not that it can hold a foam fire. I would look again after a sprinkler survey.", (await getRun(id))!.version));
+    await step("sent", () => sendToPolicySystem(id, maya));
+  }
+  // The rows beside the record take the same dates as its entries.
+  await q("update documents set added_at = case when ref in ('D0','D1','D2') then $2::timestamptz else $3::timestamptz end where submission_id = $1", [id, ago("arrived"), ago("replied")]);
+  await q("update runs set started_at = d.at, finished_at = d.at from (values (1, $2::timestamptz), (2, $3::timestamptz), (3, $4::timestamptz)) as d(version, at) where runs.submission_id = $1 and runs.version = d.version", [id, ago("read"), ago("reread"), ago("called")]);
+  await q("update submissions set first_response_at = $2 where id = $1", [id, ago("asked")]);
+  await q("update policy_entries set entered_at = $2 where submission_id = $1", [id, ago("sent")]);
+}
+
 /** Earlier decisions, so the records and the averages are not empty on the first day. They are short sample records with no documents behind them, and every page that shows them says so. */
 const EARLIER: [insured: string, kind: string, broker: string, contact: string, decision: Decision, recommended: Decision, value: number, firstAnswer: number, daysAgo: number, by: string, reason: string][] = [
   ["Harlan Bakery Supply", "Bakery wholesaler, Akron OH", "Carrow Partners", "Nadia Osei", "quote", "quote", 6_200_000, 0.8, 2, "u2", "Complete, with no claims in five years."],
@@ -167,6 +195,7 @@ export const EARLIER_SAMPLE = "earlier";
  */
 async function carryOver(id: string, sample: string, desk: number) {
   const { applySaved, savedFor } = await import("./agents/orchestrator");
+  if (sample === FINISHED && (await savedFor(id))) return finishSample(id);
   if (await savedFor(id)) await applySaved(id, SYSTEM); else if (sampleMode() || !(await reuse(id, sample, desk))) return;
   await stageSample(id);
 }
@@ -277,7 +306,7 @@ export async function setFact(id: string, user: User, key: FactKey, location: nu
     if (!r || r.status !== "done") throw new UserError("The first read has not finished. Try again when it has.");
     const loc = def.perLocation ? Math.max(1, Math.trunc(location) || 1) : 0;
     const before = bestFact(r.result.facts, key, loc);
-    const fact: Fact = { id: "", key, location: loc, value: v, norm: norm || v, doc: "", line: 0, quote: "", verified: true, enteredBy: { name: user.name, at: new Date().toISOString(), reason: why, previous: before?.value } };
+    const fact: Fact = { id: "", key, location: loc, value: v, norm: norm || v, doc: "", line: 0, quote: "", verified: true, enteredBy: { name: user.name, at: moment().toISOString(), reason: why, previous: before?.value } };
     // What the documents say stays in the file. The person's entry takes precedence over it.
     const kept = r.result.facts.filter((f) => !(f.enteredBy && f.key === key && f.location === loc));
     const n = Math.max(0, ...kept.filter((f) => f.id.startsWith("P")).map((f) => Number(f.id.slice(1)))) + 1;
@@ -429,6 +458,18 @@ export async function addReply(id: string, user: User, body: string, uploads: Up
     if (r) await t("update runs set stale = true where id = $1", [r.id]);
     await append(t, id, asActor(user), "reply_added", `Added ${files.length} new ${files.length === 1 ? "document" : "documents"} from ${s.broker}`, { documents: added });
   });
+}
+/** For visitors who bring no files: the broker's email and three documents from samples/to-add, added as if a person had dropped them in. */
+const TRY = { slug: "alder-creek-brewing", broker: "Carrow Partners", name: "Alder Creek Brewing" };
+export async function addTrySample(user: User): Promise<{ id: string; there: boolean }> {
+  canPrepare(user);
+  const at = path.join(SAMPLES, "to-add", TRY.slug), files = fs.readdirSync(at).filter((f) => /\.(pdf|xlsx|csv)$/.test(f)).sort().map((f) => ({ filename: f, bytes: fs.readFileSync(path.join(at, f)) }));
+  const [first] = files, there = await q<{ id: string }>("select s.id from submissions s join documents d on d.submission_id = s.id where s.desk = $1 and s.status not in ('quoted','declined') and d.sha256 = $2 order by s.received_at desc limit 1", [await deskNow(), sha256(first.bytes)]);
+  if (there.length) return { id: there[0].id, there: true };
+  const mail = fs.readFileSync(path.join(at, "1_broker_email.eml"), "utf8").replace(/\r/g, ""), cut = mail.indexOf("\n\n"), head = (k: string) => new RegExp(`^${k}: *(.+)$`, "m").exec(mail.slice(0, cut))![1].trim(), [, contact, email] = /^(.*?) <(.+)>$/.exec(head("From"))!;
+  // A form sends its line ends as CRLF, so this is the same email as one that was dropped in.
+  const id = await createSubmission({ insured: TRY.name, subject: head("Subject"), broker: TRY.broker, contact, email, body: mail.slice(cut).trim().replace(/\n/g, "\r\n") }, files, asActor(user));
+  return { id, there: false };
 }
 /** The fictional broker's own reply to one of the files for trying out, when its finished read is in the repository. */
 export function sampleReplyFor(docs: DocRow[]): Upload[] | undefined {

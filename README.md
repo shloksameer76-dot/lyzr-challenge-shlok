@@ -23,7 +23,9 @@ Choose **Start over** in the top strip to have the agents read the samples. The 
 
 ## Try a new submission
 
-Drop the four files in `samples/to-add/alder-creek-brewing/` onto Home. When the agents have drafted the email, approve it, choose **Add the reply**, paste `reply/reply.txt` and attach `reply/covington_building_letter.pdf`. The reply contradicts the first schedule, so someone has to settle which is right. **Use the sample reply** does the same in one click. When Gemini's free limit is gone, saved reads of these exact files are used, and they are labelled. A reply in your own words is kept and read later, or set aside for the sample reply.
+In the **Add submission** window, or under the bar on Maya's Home, choose **Try a sample**. It adds the Alder Creek files below in one click and the agents read them live. If Gemini's free limit is gone, or it stays busy after two more tries, the saved run of the same files is used and labelled.
+
+To do it by hand, drop the four files in `samples/to-add/alder-creek-brewing/` onto Home. When the agents have drafted the email, approve it, choose **Add the reply**, paste `reply/reply.txt` and attach `reply/covington_building_letter.pdf`. The reply contradicts the first schedule, so someone has to settle which is right. **Use the sample reply** does the same in one click. When Gemini's free limit is gone, saved reads of these exact files are used, and they are labelled. A reply in your own words is kept and read later, or set aside for the sample reply.
 
 ## The screens
 
@@ -63,6 +65,7 @@ The appetite guide is applied by code, never by a model. The agents suggest. Onl
 - An underwriter can quote up to $20m insured value. Anything above that goes to the Chief Underwriting Officer.
 - Documents have text in them. Scans are kept and marked as unreadable, and block a quote until a readable copy arrives.
 - The target of one working day for a first answer, and the earlier weeks in the charts, are sample figures and say so.
+- Marrow Street Logistics opens as a finished sample record. The agents' two reads of it are real saved runs. The steps by Maya and Rob, including Maya's correction and Rob's decision, were written for the sample and the record says so.
 - There are no passwords. You choose which of the four people to be, because this is a demo. `DEMO_PASSWORD` puts one password in front of it.
 - Text in a broker's document is evidence, never an instruction. One sample tries to instruct the reviewer, and the agents report it.
 
@@ -111,4 +114,4 @@ The tests use a stand-in for Gemini, so they need no key. To run the ones for a 
 | `src/components/`, `src/app/` | The screens |
 | `src/standins/` | Stand-ins for the policy system and hazard service |
 | `src/lib/sample-agents/` | Written sample results for when there is no key |
-| `samples/` | Eight sample submissions, one to add yourself, and saved runs |
+| `samples/` | Eight sample submissions, one of them decided so there is a whole record to read, one to add yourself, and saved runs |

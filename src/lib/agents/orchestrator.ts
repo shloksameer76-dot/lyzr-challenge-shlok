@@ -13,7 +13,7 @@ import { keepEarlier } from "./keep";
 import { letter } from "./letter";
 import { NoKeyError, explain, passing, sampleMode, waits } from "../gemini";
 import { QuotaError } from "../limits";
-import { SYSTEM, append, type Actor } from "../record";
+import { moment, SYSTEM, append, type Actor } from "../record";
 import { findSaved, writeSaved } from "../saved-runs";
 import { BusyError, LimitError, UserError, getDocs, getRun, repliedIn, runState, unreadable, getSubmission, type Run } from "../submissions";
 import { INTAKE_PROMPT, intakeAgent } from "./intake";
@@ -165,7 +165,7 @@ export async function goOn(submissionId: string, by: Actor) {
     if (isClosed(now.status)) throw new UserError("This submission has been decided. It can no longer be changed.");
     const runs = await t<Run>(`select *, ${runState} from runs where submission_id = $1 order by version desc`, [submissionId]), last = runs[0], base = canGoOn(runs, docs);
     if (!base) throw new UserError("The agents have not read all of this file yet, so there is no suggestion to go on with.");
-    const at = new Date().toISOString(), r = { ...base.result, facts: last.result.facts, losses: last.result.losses, premiums: last.result.premiums, unreadable: unreadable(docs), replied: repliedIn(docs) };
+    const at = moment().toISOString(), r = { ...base.result, facts: last.result.facts, losses: last.result.losses, premiums: last.result.premiums, unreadable: unreadable(docs), replied: repliedIn(docs) };
     const checks = applyGuidelines({ ...r, today: new Date() }), kept = holdToRules(r.recommendation!, checks, r.findings, r.facts, r);
     const result: RunResult = { ...r, checks, guidelineVersion: GUIDELINE_VERSION, unchecked: at, recommendation: kept };
     Object.assign(result, plainResult(result, docs, s.contact.split(" ")[0], r.facts)); result.recommendation!.broker_email = letter(result.recommendation!, s.insured, s.contact);

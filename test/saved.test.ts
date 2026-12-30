@@ -6,11 +6,12 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { USERS } from "../src/lib/domain";
 import { startFake } from "./fake-gemini";
+import { agree } from "./agree";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "saved-runs-"));
 process.env.PGLITE_DIR = "memory"; process.env.GEMINI_API_KEY = "test"; process.env.SAVED_RUNS_DIR = dir; process.env.GEMINI_RPM = "10000"; process.env.GEMINI_RPD = "10000";
 let fake: Awaited<ReturnType<typeof startFake>>, subs: typeof import("../src/lib/submissions"), pipe: typeof import("../src/lib/agents/orchestrator"), saved: typeof import("../src/lib/saved-runs"), db: typeof import("../src/lib/db");
-const [maya, rob, ingrid] = USERS, actor = { name: "Test", role: "test" }, prints = async (id: string) => (await subs.getDocs(id)).map(({ ref, filename, sha256 }) => ({ ref, filename, sha256 }));
+const [maya, rob, ingrid, sam] = USERS, actor = { name: "Test", role: "test" }, prints = async (id: string) => (await subs.getDocs(id)).map(({ ref, filename, sha256 }) => ({ ref, filename, sha256 }));
 
 before(async () => {
   fake = await startFake(); process.env.GOOGLE_GEMINI_BASE_URL = fake.url;
@@ -25,12 +26,21 @@ before(async () => {
 });
 after(() => { fake.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
-test("saved runs fill the desk, with nobody's decision invented", async () => {
-  const all = await subs.listSubmissions(), open = all.filter((s) => s.docs);
-  assert.equal(open.length, 8); assert.ok(open.every((s) => s.run_status === "done" && s.result!.saved));
+test("saved runs fill the desk, and one sample is finished with its steps marked as written", async () => {
+  const all = await subs.listSubmissions(), read = all.filter((s) => s.docs), open = read.filter((s) => !["quoted", "declined"].includes(s.status));
+  assert.equal(read.length, 8); assert.equal(open.length, 7); assert.ok(read.every((s) => s.run_status === "done" && s.result!.saved));
   // Rob's referral of Orrin is part of the sample desk. It is a decision on the record, and the file stays open.
   assert.deepEqual(open.filter((s) => s.last_decision).map((s) => [s.insured, s.status, s.last_decision!.decision]), [["Orrin Cold Storage", "referred", "refer"]]);
-  assert.equal(all.filter((s) => ["quoted", "declined"].includes(s.status)).length, 5);
+  assert.equal(all.length - open.length, 6);
+});
+test("the finished sample is a whole record, comes first for Samuel, and every page counts it", async () => {
+  const F = await agree(), { rows } = await (await import("../src/lib/desk")).getDesk(), { needs } = await import("../src/lib/view"), first = needs(sam, rows)[0], { events, check } = await subs.getRecord(first.id);
+  assert.equal(first.insured, "Marrow Street Logistics"); assert.equal(check.ok, true); assert.equal((await subs.getDocs(first.id)).length, 6);
+  assert.deepEqual(events.map((e) => e.type), ["received", "sample_setup", "saved_run_used", "broker_asked", "reply_added", "saved_run_used", "detail_changed", "went_on", "passed_on", "decided", "sent_to_policy_system"]);
+  assert.deepEqual([...events].sort((a, b) => a.at.localeCompare(b.at) || a.idx - b.idx).map((e) => e.idx), events.map((e) => e.idx), "the dates run in order"); assert.ok(Date.now() - Date.parse(events[0].at) > 86_400_000);
+  const d = JSON.parse(events[9].payload); assert.equal(d.decision, "decline"); assert.equal(d.differs, true); assert.ok(d.seen.result.facts.some((f: { enteredBy?: object }) => f.enteredBy)); assert.equal(d.seen.documents.length, 6);
+  assert.deepEqual([F.open.length, F.week.length, F.policy.sent.map((x) => x.r.id), F.policy.waiting.length, F.policy.short.length], [7, 6, [first.id], 0, 5]);
+  assert.ok(F.against.some((r) => r.id === first.id)); assert.ok(first.firstAnswer! < 1, "the email to the broker is the first answer");
 });
 test("a file that opened from a saved run goes all the way to a sent decision", async () => {
   const id = (await subs.listSubmissions()).find((s) => s.insured.startsWith("Delmar"))!.id, version = async () => (await subs.getRun(id))!.version;
