@@ -111,7 +111,7 @@ const SAMPLES: Record<string, Sample> = {
     factors: [["raises", "high", "An undeclared cancellation", "Our own records contradict the application.", "P-20417", "G-10", "G-14"], ["raises", "medium", "A short claims history", "The loss run does not cover five years.", "loss_run_valued@0", "G-07"], ["lowers", "medium", "Good protection", "The building has full sprinklers.", "sprinklers@1"]],
     rec: {
       ask_broker: {
-        headline: "Back to Dana. Short loss run, and an undeclared cancellation.",
+        headline: "Back to Nadia. Short loss run, and an undeclared cancellation.",
         summary: "Ridgeway makes sauces and soups in Reading. The building looks sound, but the claims history is short and our own records contradict the application. Compliance should see this file.",
         reasons: [["Our records show a policy cancelled in 2023 for unpaid premium.", "P-20417", "G-14"], ["The application says there was no cancellation.", "prior_cancellation@0"], ["The loss run covers fewer than five years.", "loss_run_valued@0", "G-07"]],
         against: [["The building is modern enough and fully protected.", "sprinklers@1", "year_built@1"], ["Cover starts on January 15, so time is short.", "effective_date@0"]],

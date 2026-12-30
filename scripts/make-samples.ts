@@ -129,8 +129,8 @@ const samples: Sample[] = [
   },
   {
     slug: "benning-hotels", insured: "Benning Hotels", subject: "Fwd: Benning Hotels, property and GL",
-    broker: "Carrow Partners", contact: "Dana Osei", email: "dana.osei@carrowpartners.example", receivedDaysAgo: 2.2,
-    body: "Forwarding Benning Hotels for property and GL. Three hotels, same owner since 2011. Two other markets have this.\n\nDana",
+    broker: "Carrow Partners", contact: "Nadia Osei", email: "nadia.osei@carrowpartners.example", receivedDaysAgo: 2.2,
+    body: "Forwarding Benning Hotels for property and GL. Three hotels, same owner since 2011. Two other markets have this.\n\nNadia",
     docs: [
       { file: "property_application.pdf", title: "Commercial property application", lines: [
         "Applicant: Benning Hotels Group LLC", "Business description: Owner and operator of three mid-size hotels",
@@ -151,8 +151,8 @@ const samples: Sample[] = [
   },
   {
     slug: "ridgeway-foods", insured: "Ridgeway Foods", subject: "New submission: Ridgeway Foods",
-    broker: "Carrow Partners", contact: "Dana Osei", email: "dana.osei@carrowpartners.example", receivedDaysAgo: 2.6,
-    body: "Hi,\n\nRidgeway Foods, a sauce and soup maker. Full pack attached. They are keen to have this settled before their renewal on January 15.\n\nDana",
+    broker: "Carrow Partners", contact: "Nadia Osei", email: "nadia.osei@carrowpartners.example", receivedDaysAgo: 2.6,
+    body: "Hi,\n\nRidgeway Foods, a sauce and soup maker. Full pack attached. They are keen to have this settled before their renewal on January 15.\n\nNadia",
     docs: [
       { file: "application.pdf", title: "Commercial property and GL application", lines: [
         "Applicant: Ridgeway Foods Inc.", "Business description: Manufacture of sauces and chilled soups", "Occupancy: Food processing",
