@@ -6,7 +6,7 @@ import { whatChanged } from "@/lib/changes";
 import { getDesk, hasReply } from "@/lib/desk";
 import { MAY_PREPARE, isClosed, type Decision } from "@/lib/domain";
 import { savedFor } from "@/lib/agents/orchestrator";
-import { longDate } from "@/lib/schedule";
+import { inPlaces, longDate } from "@/lib/schedule";
 import { sampleMode } from "@/lib/gemini";
 import { conflictsIn, guidelineHit, lossSummary, missingFacts, totalInsuredValue } from "@/lib/guidelines";
 import { when } from "@/lib/priority";
@@ -40,7 +40,7 @@ export default async function Page({ params, searchParams }: Params) {
     mail: p.flatMap((e): FileProps["mail"] => e.type === "received" ? [{ who: `${s.contact}, ${s.broker}`, at: when(e.at), subject: s.subject, body: s.body, files: files(e.p.documents) }]
       : e.type === "broker_asked" ? [{ who: `${e.actor} to ${s.contact}`, at: when(e.at), subject: e.p.subject, body: e.p.body, files: [] }]
       : e.type === "reply_added" ? [{ who: `${s.contact}, ${s.broker}`, at: when(e.at), subject: "", body: (e.p.documents ?? []).filter((d: { filename: string }) => d.filename === "Broker's reply").map((d: { ref: string }) => docs.find((x) => x.ref === d.ref)?.lines.map((l) => l.text).join("\n\n")).join("\n"), files: files(e.p.documents) }] : []),
-    log: p.filter((e) => e.type !== "looked_up").map((e) => ({ at: when(e.at), who: e.role === "system" ? "CaseReady" : e.actor, what: e.summary, why: e.p.reason ?? "", before: e.type === "detail_changed" && e.p.before ? String(e.p.before) : "" })),
+    log: p.filter((e) => e.type !== "looked_up").map((e) => ({ at: when(e.at), who: e.role === "system" ? "CaseReady" : e.actor, what: inPlaces(e.summary, facts), why: e.p.reason ?? "", before: e.type === "detail_changed" && e.p.before ? String(e.p.before) : "" })),
     referral: s.status === "referred" && last ? { by: last.actor, reason: last.p.reason } : null, sampleReply: s.status === "broker" && hasReply(s) && !s.replied_at,
     decided: closed && last ? { by: last.actor, reason: last.p.reason, act: last.p.decision } : null, reopen: closed && mayReopen(user, last?.actor),
     send: closed && last && result && MAY_PREPARE.includes(user.role) ? { fields: policyMessage(s, { decision: last.p.decision, reason: last.p.reason, by: last.actor, at: last.at }, result) } : null, sent: sentNow ? { ref: sentNow.p.ref, by: sentNow.actor, at: when(sentNow.at) } : null,

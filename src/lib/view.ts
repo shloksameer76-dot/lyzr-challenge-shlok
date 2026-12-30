@@ -79,7 +79,7 @@ export type Row = {
   /** null once it has been read */
   reading: "running" | "failed" | "waiting" | null; error: string | null; stale: boolean;
   act: Action | null; why: string; line: string; gap: Gap; step: string; tab: "overview" | "emails"; asks: boolean; settle: boolean; replied: boolean; nudged: boolean; reasons: string[];
-  decided: { act: Decision; suggested: Action; by: string; reason: string; at: string; differs: boolean; read: boolean; on: string; earlier: boolean } | null; docs: number;
+  decided: { /** Working days from the broker's email to this decision. */ took: number; act: Decision; suggested: Action; by: string; reason: string; at: string; differs: boolean; read: boolean; on: string; earlier: boolean } | null; docs: number;
 };
 export function toRow(s: ListRow, all: ListRow[], now = new Date()): Row {
   const r = s.result, h = holder(s), first = s.contact.split(" ")[0], done = s.run_status === "done", rec = r?.recommendation, replied = !!s.replied_at;
@@ -93,7 +93,7 @@ export function toRow(s: ListRow, all: ListRow[], now = new Date()): Row {
     value, limit: value > LIMITS.underwriterTiv, days, late, waited: span(days), starts: s.effective_date, firstAnswer: s.first_response_at ? workingDays(new Date(s.received_at), new Date(s.first_response_at)) : null, answeredAt: s.first_response_at ? new Date(s.first_response_at).toISOString() : null,
     reading, error: s.run_error, stale: !!s.stale, act: done ? (rec?.action ?? null) : null, why: r && done ? whyLine(r, twin) : "", line: r && done ? gapLine(r, replied, first) : reading === "failed" ? `The agents stopped. ${s.run_error ?? ""}` : "The agents are reading it.",
     gap, settle, asks, replied, nudged: s.nudged, reasons, tab: asks ? "emails" : "overview", step: reading === "failed" ? "Try again" : reading ? "Open" : s.stale ? "Check again" : asks ? `Ask ${s.contact}` : settle ? "Settle the answer" : "Pass on", docs: s.docs,
-    decided: d && isClosed(s.status) ? { act: d.decision, suggested: d.recommended, by: d.by, reason: d.reason, at: d.at, differs: d.differs, read: s.read_by_compliance, on: dayName(d.at, now), earlier: s.sample === "earlier" } : null,
+    decided: d && isClosed(s.status) ? { took: workingDays(new Date(s.received_at), new Date(d.at)), act: d.decision, suggested: d.recommended, by: d.by, reason: d.reason, at: d.at, differs: d.differs, read: s.read_by_compliance, on: dayName(d.at, now), earlier: s.sample === "earlier" } : null,
   };
 }
 const dayName = (iso: string, now: Date) => { const f = (x: Date) => x.toLocaleDateString("en-US", { timeZone: "America/New_York" }), d = new Date(iso); return f(d) === f(now) ? "today" : now.getTime() - d.getTime() < 6 * 86_400_000 ? d.toLocaleDateString("en-US", { weekday: "long", timeZone: "America/New_York" }) : d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" }); };

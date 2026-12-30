@@ -7,6 +7,7 @@ import { ACTION_LABEL, FACTS, MAY_DECIDE, MAY_PREPARE, USERS, isClosed, type Act
 import { ACCEPTED, MAX_FILE_BYTES, cleanNorm, readLines, sha256 } from "./documents";
 import { GUIDELINE_VERSION, allowedActions, applyGuidelines, bestFact, factsFor, lossSummary, totalInsuredValue } from "./guidelines";
 import { sampleMode } from "./gemini";
+import { placeName } from "./schedule";
 import { workingDaysBefore } from "./priority";
 import { SYSTEM, append, asActor, verifyChain, type Actor, type EventRow } from "./record";
 
@@ -222,7 +223,7 @@ export async function setFact(id: string, user: User, key: FactKey, location: nu
     const result: RunResult = { ...r.result, facts, checks: applyGuidelines({ ...r.result, facts, today: new Date() }), guidelineVersion: GUIDELINE_VERSION };
     await t("update runs set result = $2, stale = true where id = $1", [r.id, JSON.stringify(result)]);
     if (key === "effective_date") await t("update submissions set effective_date = $2 where id = $1", [id, norm]);
-    await append(t, id, asActor(user), "detail_changed", `${before ? "Changed" : "Added"} ${def.label.toLowerCase()}${loc ? ` for location ${loc}` : ""}: ${v}`, { key, location: loc, before: before?.value ?? null, after: v, reason: why, checks: result.checks });
+    await append(t, id, asActor(user), "detail_changed", `${before ? "Changed" : "Added"} ${def.label.toLowerCase()}${loc ? ` for ${placeName(facts, loc)}` : ""}: ${v}`, { key, location: loc, before: before?.value ?? null, after: v, reason: why, checks: result.checks });
   });
 }
 
@@ -238,7 +239,7 @@ export async function undoFact(id: string, user: User, key: FactKey, location: n
     const facts = r.result.facts.filter((f) => f !== was), result: RunResult = { ...r.result, facts, checks: applyGuidelines({ ...r.result, facts, today: new Date() }), guidelineVersion: GUIDELINE_VERSION };
     await t("update runs set result = $2, stale = true where id = $1", [r.id, JSON.stringify(result)]);
     if (key === "effective_date") await t("update submissions set effective_date = $2 where id = $1", [id, bestFact(facts, key)?.norm || null]);
-    await append(t, id, asActor(user), "detail_undone", `Took back ${FACTS[key].label.toLowerCase()}${location ? ` for location ${location}` : ""}: ${was.value}`, { key, location, before: was.value, after: bestFact(facts, key, location)?.value ?? null, checks: result.checks });
+    await append(t, id, asActor(user), "detail_undone", `Took back ${FACTS[key].label.toLowerCase()}${location ? ` for ${placeName(facts, location)}` : ""}: ${was.value}`, { key, location, before: was.value, after: bestFact(facts, key, location)?.value ?? null, checks: result.checks });
   });
 }
 

@@ -5,10 +5,10 @@
 import { USERS, type Action, type AgentName, type Decision, type RunResult } from "./domain";
 import { SHUT, withUnderwriter, thisWeek, type Me } from "./filters";
 import { sampleMode } from "./gemini";
-import { GUIDELINES, conflictsIn, missingFacts } from "./guidelines";
+import { GUIDELINES } from "./guidelines";
 import { workingDays } from "./priority";
 import { isLive, policyMessage, type ListRow } from "./submissions";
-import { cap, gapsOf, noun, type Row } from "./view";
+import { gapsOf, type Row } from "./view";
 
 const [MAYA, ROB, INGRID] = USERS, NOBODY: Me = { id: "", name: "", role: "compliance" };
 export type Ev = { id: string; at: string; actor: string; type: string; p: any };
@@ -55,11 +55,13 @@ export function figures(subs: ListRow[], rows: Row[], events: Ev[], now = new Da
     return r ? [{ r, act: e.p.decision as Decision, by: e.actor, at: e.at, reason: String(e.p.reason ?? ""), suggested: e.p.recommended as Action, rules: [...new Set((seen?.checks ?? []).filter((c) => c.result === "refer" || c.result === "decline").map((c) => c.id))].map((id) => ({ id, title: GUIDELINES.find((g) => g.id === id)?.title ?? id })) }] : [];
   }).sort((a, b) => b.at.localeCompare(a.at));
 
-  /* What stands in the way, across open submissions that have been read */
-  const read = open.flatMap((r) => { const s = sub.get(r.id)!; return s.run_status === "done" && s.result ? [{ r, result: s.result }] : []; });
-  const tally = (pick: (x: RunResult) => string[]) => { const m = new Map<string, Row[]>(); for (const x of read) for (const k of new Set(pick(x.result))) m.set(k, [...(m.get(k) ?? []), x.r]); return [...m].map(([label, list]) => ({ label, rows: list })).sort((a, b) => b.rows.length - a.rows.length || a.label.localeCompare(b.label)); };
-  const missing = tally((x) => [...missingFacts(x.facts).map((m) => cap(noun(m.key))), ...conflictsIn(x.facts).map((c) => `${cap(noun(c.key))}, where documents disagree`), ...(x.checks.some((c) => c.id === "G-07" && c.result === "missing") && !missingFacts(x.facts).some((m) => m.key === "loss_run_valued") ? ["Enough recent claims history"] : []), ...(x.unreadable?.length ? ["A file that can’t be read"] : [])]);
-  const rules = tally((x) => x.checks.filter((c) => c.result === "refer" || c.result === "decline").map((c) => c.title));
+  /* What stands between each open submission and an answer. Every one is in a single group, by the first thing that has to happen. */
+  const group = (r: Row) => (r.reading ? "unread" : r.gap.n || r.asks || r.settle || r.holder === "broker" ? "missing" : r.act === "quote" ? "clear" : "turn");
+  const way = ([["missing", "Waiting on information"], ["turn", "Likely to be referred or declined"], ["clear", "Clear to quote"], ["unread", "Not read yet"]] as const).map(([key, label]) => { const list = open.filter((r) => group(r) === key).sort((a, b) => b.value - a.value); return { key, label, rows: list, value: total(list) }; });
+
+  /* Decisions worth reading: every referral and decline, and every quote the agents did not suggest. */
+  const quoted = decided.filter((r) => r.decided.act === "quote" && r.decided.differs).map((r) => ({ r, act: "quote" as Decision, by: r.decided.by, at: r.decided.at, reason: r.decided.reason, suggested: r.decided.suggested, rules: [] as { id: string; title: string }[] }));
+  const notable = [...turned, ...quoted].sort((a, b) => b.at.localeCompare(a.at));
 
   /* Brokers: what they sent, and how long they took to answer our questions */
   const asked = events.filter((e) => e.type === "broker_asked").flatMap((e) => {
@@ -88,7 +90,7 @@ export function figures(subs: ListRow[], rows: Row[], events: Ev[], now = new Da
   const stage = (name: AgentName) => { const s = done.filter((x) => isLive(x.result)).flatMap((x) => x.result.stages.filter((y) => y.name === name)); return { secs: mean(s.map((x) => x.ms / 1000)), models: [...new Set(s.map((x) => x.model))] }; };
   const values = all((x) => x.facts.filter((f) => !f.enteredBy)), entered = done.flatMap(({ r, result: x }) => [...x.facts, ...x.losses, ...x.premiums].flatMap((f) => (f.enteredBy ? [{ r, by: f.enteredBy }] : [])));
   return {
-    now, open, decided, week, late, held, value: total(open), answers, average, inTime, against, matched, deciders, outcomes, turned, missing, rules, asked, replied, reply: mean(replied.map((a) => a.days)), brokers, policy, unread: decided.filter((r) => SHUT.read[1](r, NOBODY)), work, reads, points, withUnderwriters: open.filter(withUnderwriter),
+    now, open, decided, week, late, held, value: total(open), answers, average, inTime, against, matched, deciders, outcomes, turned, notable, way, asked, replied, reply: mean(replied.map((a) => a.days)), brokers, policy, unread: decided.filter((r) => SHUT.read[1](r, NOBODY)), work, reads, points, withUnderwriters: open.filter(withUnderwriter),
     team: {
       intake: { ...stage("intake"), values: values.length, matched: values.filter((f) => f.verified).length, changed: entered.filter((e) => e.by.previous !== undefined), added: entered.filter((e) => e.by.previous === undefined) },
       guide: { applied: all((x) => x.checks).length, flagged: all((x) => x.checks.filter((c) => c.result !== "pass")).length },

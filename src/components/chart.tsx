@@ -24,9 +24,9 @@ const days = (x: number) => `${x} ${x === 1 ? "day" : "days"}`;
 /** Sample history: the seven weeks before the product was opened. This week is worked out from the stored records. */
 const WAITED = [3, 3.1, 2.7, 2.2, 1.8, 1.4, 1.1], AGREED = [[12, 1], [11, 2], [13, 1], [10, 2], [12, 0], [11, 1], [9, 1]];
 
-export function WaitChart({ average, now }: { average: number | null; now: Date }) {
+export function WaitChart({ average, now, more }: { average: number | null; now: Date; more: React.ReactNode }) {
   const w = weeks(now), cols = [...WAITED, average === null ? 0 : +average.toFixed(1)].map((x, i): Col => ({ h: w[i], now: i === 7, top: i === 7 && average === null ? "" : x.toFixed(1), tot: i === 7 && average === null ? "No first answers yet" : `${x.toFixed(1)} days`, parts: [[Math.max(0, x - 1), "ov"], [Math.min(1, x), "nv"]], rows: i === 7 && average === null ? [] : [["Up to target", Math.min(1, x).toFixed(1), "nv"], ...(x > 1 ? [["Over target", (x - 1).toFixed(1), "or"] as Col["rows"][0]] : [])] }));
-  return <section className="gc"><header><h2>How long brokers wait</h2><Link className="lk" href="/records?show=week">See decided</Link></header>
+  return <section className="gc"><header><h2>How long brokers wait</h2>{more}</header>
     <div className="figs"><span>First answer this week<b>{average === null ? "None yet" : days(+average.toFixed(1))}</b></span><span className="tk">Target<b>1 day</b></span></div>
     <Plot target={1} cols={cols} max={3.6} grid={[0, 1, 2, 3]} unit="d" label="Average working days to a first answer, by week" /><footer>Earlier weeks are sample history</footer></section>;
 }

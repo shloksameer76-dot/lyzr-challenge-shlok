@@ -9,7 +9,7 @@ import { CHECK } from "@/lib/copy";
 import { ACTION_LABEL, FACTS, FACT_KEYS, type Decision, type RunResult } from "@/lib/domain";
 import { DONE, cap, dollars, suggests } from "@/lib/format";
 import { when } from "@/lib/priority";
-import { longDate, placeName } from "@/lib/schedule";
+import { inPlaces, longDate, placeName } from "@/lib/schedule";
 import { EARLIER_SAMPLE, getDocs, getRecord, getSubmission } from "@/lib/submissions";
 import { docWords } from "@/lib/words";
 import { guideRows, tabName } from "@/lib/view";
@@ -38,6 +38,6 @@ export default async function Record({ params }: { params: Promise<{ id: string 
       <section><h2>Appetite checks</h2>{guideRows(r, (ref) => docWords(docs, ref, first)).map((g) => <Kv key={g.id} k={g.title}><span className={`tag ${CHECK[g.result].tone}`}>{CHECK[g.result].word}</span> {g.text}</Kv>)}<p className="mut sm" style={{ paddingTop: 10 }}>Checked against version {r.guidelineVersion} of the guide.</p></section>
       <section><h2>Documents</h2>{docs.map((x) => <Kv key={x.id} k={name(x.ref)}><a className="src" href={`/api/documents/${x.id}`}>{x.filename}</a><br /><span className="hash">Fingerprint {x.sha256}</span></Kv>)}</section></>
       : <p className="mut" style={{ marginTop: 28 }}>This is one of five short sample records from earlier in the week, so it has no documents behind it. Decide one of the open submissions to see a full record.</p>}
-    <section><h2>Everything that happened</h2>{log.map((e) => <div className="tm" key={e.idx}><span className="mut sm">{when(e.at)}</span><span><b>{e.role === "system" ? "CaseReady" : e.actor}</b><br />{e.summary}{e.p.reason && <><br /><span className="mut">“{e.p.reason}”</span></>}{e.p.run && <><br /><span className="mut sm">{e.p.run.model}, instructions {e.p.run.promptHash}</span></>}</span></div>)}
+    <section><h2>Everything that happened</h2>{log.map((e) => <div className="tm" key={e.idx}><span className="mut sm">{when(e.at)}</span><span><b>{e.role === "system" ? "CaseReady" : e.actor}</b><br />{r ? inPlaces(e.summary, r.facts) : e.summary}{e.p.reason && <><br /><span className="mut">“{e.p.reason}”</span></>}{e.p.run && <><br /><span className="mut sm">{e.p.run.model}, instructions {e.p.run.promptHash}</span></>}</span></div>)}
       <p className={`${check.ok ? "mut" : "red"} sm`} style={{ paddingTop: 10 }}>{check.ok ? `All ${events.length} entries are linked to the one before, and none has been changed.` : `Entry ${check.brokenAt} was changed after it was signed.`}</p></section></div></main>;
 }

@@ -22,6 +22,8 @@ async function agree() {
   assert.equal(F.matched.length + F.against.length, F.week.length); assert.equal(F.deciders.reduce((n, d) => n + d.rows.length, 0), F.week.length);
   // Every submission is in one outcome, and the outcomes add up to everything insured.
   assert.deepEqual(ids(F.outcomes.flatMap((o) => o.rows)), ids(rows)); assert.equal(F.outcomes.reduce((n, o) => n + o.value, 0), fig.total(rows)); assert.equal(F.value, fig.total(list("")));
+  // Every open submission stands in one group, and every referral, decline and quote against the agents is listed once.
+  assert.deepEqual(ids(F.way.flatMap((w) => w.rows)), ids(F.open)); assert.equal(F.way.reduce((n, w) => n + w.value, 0), F.value); assert.ok(F.against.every((r) => F.notable.some((t) => t.r.id === r.id)));
   assert.equal(F.brokers.reduce((n, b) => n + b.rows.length, 0), rows.length); assert.equal(F.replied.length <= F.asked.length, true);
   // The reads on Intelligence are the ones Home counts, and their times give the same average.
   assert.equal(F.reads.length, F.work.done.length); assert.equal(F.work.documents, all.filter((s) => s.run_status === "done").reduce((n, s) => n + s.docs, 0));

@@ -9,6 +9,7 @@ import { getFigures } from "../desk";
 import { DONE } from "../format";
 import { AnswerError, defineTool, runAgent, waits } from "../gemini";
 import { totalInsuredValue } from "../guidelines";
+import { inPlaces } from "../schedule";
 import { getDocs, getRecord, getRun } from "../submissions";
 import { recordTools } from "../tools/records";
 import { deskFacts, lossRun, ourRecords, queue, unfounded, type Seen } from "./desk-facts";
@@ -62,7 +63,8 @@ export async function intelligenceAgent(question: string, { user, current, befor
       defineTool("read_history", "Returns what happened to a submission: who did what, when, and the reasons given for decisions.", z.object({ id: z.string() }), async (i) => {
         const r = find(i.id); if (!r) return none;
         note(`Reading the record of ${r.insured}`);
-        return keep((await getRecord(i.id)).events.filter((e) => e.type !== "looked_up").map((e) => { const p = JSON.parse(e.payload); return { at: e.at, who: `${e.actor}, ${e.role}`, what: e.summary, reason: p.reason }; }));
+        const facts = (await getRun(i.id))?.result?.facts ?? [];
+        return keep((await getRecord(i.id)).events.filter((e) => e.type !== "looked_up").map((e) => { const p = JSON.parse(e.payload); return { at: e.at, who: `${e.actor}, ${e.role}`, what: inPlaces(e.summary, facts), reason: p.reason }; }));
       }),
     ];
     // What the question is plainly about is opened before the agent starts, which saves it a request.
