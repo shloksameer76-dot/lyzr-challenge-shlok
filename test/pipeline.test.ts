@@ -77,6 +77,7 @@ test("a finding can rest on a line that no detail covers", async () => {
 });
 test("Delmar: ask, reply, settle, refer, decide, with a full record", async () => {
   const { id: x, r } = await read("Delmar");
+  const { reviewQuestions, completeQuestions } = await import("../src/lib/agents/letter"); assert.equal(reviewQuestions(completeQuestions([], r, r.findings), r, r.findings), null);
   assert.equal(guide.totalInsuredValue(r.facts).total, 18_400_000);
   assert.deepEqual(guide.missingFacts(r.facts), [{ key: "year_built", location: 3 }]);
   assert.deepEqual(guide.conflictsIn(r.facts).map((c) => [c.key, c.location]), [["sprinklers", 3]]);
@@ -148,7 +149,7 @@ test("agents write in codes, and the record shows names", async () => {
 test("the letter to the broker is set out by code", async () => {
   const { letter } = await import("../src/lib/agents/letter"), q = (question: string, blocks_decision = true) => ({ question, why: "", blocks_decision }), rec = (action: string, ...questions: any[]) => ({ action, questions }) as any;
   assert.deepEqual(letter(rec("ask_broker", q("When was the roof replaced?")), "Delmar Print Works", "Nadia Osei"), { subject: "Delmar Print Works: one question", body: "Hi Nadia,\n\nThank you for sending us Delmar Print Works. Before we can take it further, could you help with this?\n\nWhen was the roof replaced?\n\nYou can reply to this email.\n\nThank you,\nTarnfield Underwriting" });
-  assert.match(letter(rec("ask_broker", q("Useful?", false), q("Nadia’s reply says Full. Is it?")), "Delmar", "Nadia Osei").body, /\n\n1\. your reply says Full\. Is it\?\n2\. Useful\?\n\n/i);
+  assert.match(letter(rec("ask_broker", q("Useful?", false), q("Nadia’s reply says Full. Is it?")), "Delmar", "Nadia Osei").body, /\n\n1\. Your reply says Full\. Is it\?\n2\. Useful\?\n\n/);
   assert.deepEqual([letter(rec("decline", q("x")), "D", "N").body, letter(rec("quote"), "D", "N").body], ["", ""]);
 });
 test("one letter asks for everything, and never accuses", async () => {
@@ -162,7 +163,6 @@ test("one letter asks for everything, and never accuses", async () => {
   assert.equal(tooPointed("Could you tell us about any cancellation in the last five years?", found), false); assert.equal(tooPointed("Why was the building vacant in 2023?"), false);
   // Every gap in the other samples is covered too, and several gaps in one building make one question.
   const m = (await read("Marrow")).r, all = completeQuestions([], m, m.findings); assert.equal(reviewQuestions(all, m, m.findings), null); assert.ok(all.some((x) => /construction type, .+ for 1190 Alder/.test(x.question)), all.map((x) => x.question).join("|"));
-  const d = (await read("Delmar")).r; assert.equal(reviewQuestions(completeQuestions([], d, d.findings), d, d.findings), null);
 });
 test("a late agent answers with what it has", async () => {
   const { z } = await import("zod"), none = async () => {}, now = Date.now; let clock = now(), n = 0; gem.rested();

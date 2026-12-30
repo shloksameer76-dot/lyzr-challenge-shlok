@@ -3,14 +3,14 @@
  * Home, Submissions, Decision records, Reports and Intelligence all read from this file, so they cannot disagree.
  */
 import { USERS, type Action, type AgentName, type Decision, type RunResult } from "./domain";
-import { withUnderwriter, thisWeek } from "./filters";
+import { SHUT, withUnderwriter, thisWeek, type Me } from "./filters";
 import { sampleMode } from "./gemini";
 import { GUIDELINES, conflictsIn, missingFacts } from "./guidelines";
 import { workingDays } from "./priority";
-import { isLive, type ListRow } from "./submissions";
+import { isLive, policyMessage, type ListRow } from "./submissions";
 import { cap, gapsOf, noun, type Row } from "./view";
 
-const [MAYA, ROB, INGRID] = USERS;
+const [MAYA, ROB, INGRID] = USERS, NOBODY: Me = { id: "", name: "", role: "compliance" };
 export type Ev = { id: string; at: string; actor: string; type: string; p: any };
 export type Decided = Row & { decided: NonNullable<Row["decided"]> };
 export type Counted<T = object> = { r: Row; n: number } & T;
@@ -72,6 +72,15 @@ export function figures(subs: ListRow[], rows: Row[], events: Ev[], now = new Da
     return { name, rows: mine, short: mine.filter((r) => r.gap.n > 0 || r.asks || r.settle || emails.some((a) => a.r.id === r.id)), asked: emails, reply: mean(replied.filter((a) => a.r.broker === name).map((a) => a.days)) };
   }).sort((a, b) => b.rows.length - a.rows.length || a.name.localeCompare(b.name));
 
+  /* The policy system: the newest entry for each submission, and the decisions that nobody has sent on yet */
+  const newest = (type: string, id: string) => events.findLast((e) => e.type === type && e.id === id), real = decided.filter((r) => !r.decided.earlier && sub.get(r.id)?.result);
+  const upToDate = (id: string) => { const sent = newest("sent_to_policy_system", id), d = newest("decided", id); return !!sent && !!d && events.indexOf(sent) > events.indexOf(d); };
+  const policy = {
+    sent: rows.flatMap((r) => { const e = newest("sent_to_policy_system", r.id); return e ? [{ r, at: e.at, by: e.actor, ref: String(e.p.ref), fields: e.p.fields as Record<string, string>, reopened: !r.decided || !upToDate(r.id) }] : []; }).sort((a, b) => b.at.localeCompare(a.at)),
+    waiting: real.filter((r) => !upToDate(r.id)).map((r) => ({ r, before: newest("sent_to_policy_system", r.id)?.p.ref as string | undefined, missing: Object.entries(policyMessage(sub.get(r.id)!, { decision: r.decided.act, reason: r.decided.reason, by: r.decided.by, at: r.decided.at }, sub.get(r.id)!.result!)).filter(([k, v]) => k !== "Reason" && k !== "Suggested conditions" && (!v || /\bmissing\b/.test(v))).map(([k]) => k) })),
+    short: decided.filter((r) => !real.includes(r)),
+  };
+
   /* The agents */
   const work = agentWork(subs), done = work.done.map((s) => ({ r: find.get(s.id)!, result: s.result! })), all = <T>(f: (x: RunResult) => T[]) => done.flatMap((x) => f(x.result));
   const reads: Read[] = work.done.map((s): Read => ({ r: find.get(s.id)!, result: s.result!, at: s.result!.saved?.readAt ?? new Date(s.run_finished ?? s.run_started ?? s.received_at).toISOString(), secs: isLive(s.result) ? secondsOf(s.result!) : null, kind: kindOfRead(s.result!), points: pointsIn(s.result!) })).sort((a, b) => b.at.localeCompare(a.at) || a.r.insured.localeCompare(b.r.insured));
@@ -79,7 +88,7 @@ export function figures(subs: ListRow[], rows: Row[], events: Ev[], now = new Da
   const stage = (name: AgentName) => { const s = done.filter((x) => isLive(x.result)).flatMap((x) => x.result.stages.filter((y) => y.name === name)); return { secs: mean(s.map((x) => x.ms / 1000)), models: [...new Set(s.map((x) => x.model))] }; };
   const values = all((x) => x.facts.filter((f) => !f.enteredBy)), entered = done.flatMap(({ r, result: x }) => [...x.facts, ...x.losses, ...x.premiums].flatMap((f) => (f.enteredBy ? [{ r, by: f.enteredBy }] : [])));
   return {
-    now, open, decided, week, late, held, value: total(open), answers, average, inTime, against, matched, deciders, outcomes, turned, missing, rules, asked, replied, reply: mean(replied.map((a) => a.days)), brokers, work, reads, points, withUnderwriters: open.filter(withUnderwriter),
+    now, open, decided, week, late, held, value: total(open), answers, average, inTime, against, matched, deciders, outcomes, turned, missing, rules, asked, replied, reply: mean(replied.map((a) => a.days)), brokers, policy, unread: decided.filter((r) => SHUT.read[1](r, NOBODY)), work, reads, points, withUnderwriters: open.filter(withUnderwriter),
     team: {
       intake: { ...stage("intake"), values: values.length, matched: values.filter((f) => f.verified).length, changed: entered.filter((e) => e.by.previous !== undefined), added: entered.filter((e) => e.by.previous === undefined) },
       guide: { applied: all((x) => x.checks).length, flagged: all((x) => x.checks.filter((c) => c.result !== "pass")).length },

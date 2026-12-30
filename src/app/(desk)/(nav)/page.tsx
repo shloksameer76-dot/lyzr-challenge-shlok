@@ -43,7 +43,7 @@ export default async function Home() {
     compliance: [readCard && [...readCard.slice(0, 2), "Every value links to its source", readCard[3]] as Card, ["Suggested", count(open.filter((r) => r.holder === ROB.id || r.holder === INGRID.id).length, "next step"), "An underwriter decides each one", "/submissions?show=uw"], asked.length ? ["Sent by a person", count(asked.length, "email"), "Approved before it was sent", "/inbox"] : ["Sent", "Nothing", `${count(mails.length, "email")} ${mails.length === 1 ? "waits" : "wait"} for approval`, "/submissions?show=emails"]],
   }[user.role] as (Card | null)[]).filter((c): c is Card => !!c).slice(0, 3);
 
-  const total: [string | number, string, string, boolean?][] = [[open.length, "Open", "/submissions"], [money(sum(open)), "Insured value", "/submissions"], [money(sum(late)), "Waiting over a day", "/submissions?show=over", late.length > 0], [week.length, "Decided this week", "/submissions?show=week"]];
+  const total: [string | number, string, string, boolean?][] = [[open.length, "Open", "/submissions"], [money(sum(open)), "Insured value", "/submissions"], [money(sum(late)), "Waiting over a day", "/submissions?show=over", late.length > 0], [week.length, "Decided this week", "/records?show=week"]];
   /** Says why the first one comes first, in the terms the order is worked out from. */
   const start = (r: Row) => <>Start with {r.insured}. {r.reading === "failed" ? "The agents could not finish reading it" : <>{r.broker} has waited {r.waited}{r.reasons.length ? `${r.reasons.length > 1 ? "," : " and"} ${list(r.reasons)}` : ""}</>}.</>;
   let h = "", day: React.ReactNode = "", btn: [string, string] | null = null, nums = total, body: React.ReactNode = null, groups: [string, Line[]][] = [];
@@ -59,7 +59,7 @@ export default async function Home() {
   if (user.role === "underwriter") {
     const by = week.filter((d) => d.decided.by === user.name), lates = mine.filter((r) => r.late);
     h = n ? `${word(n)} ${n === 1 ? "is" : "are"} ready for you.` : "Nothing is waiting for you."; day = n ? start(top) : "New submissions appear here once Maya has checked them."; btn = n ? ["Review and decide", href(top)] : null;
-    nums = [[n, "Ready to decide", "/submissions?show=mine"], [money(sum(mine)), "Insured value", "/submissions?show=mine"], [money(sum(lates)), "Waiting over a day", "/submissions?show=minelate", lates.length > 0], [by.length, "You decided this week", "/submissions?show=bymine"]];
+    nums = [[n, "Ready to decide", "/submissions?show=mine"], [money(sum(mine)), "Insured value", "/submissions?show=mine"], [money(sum(lates)), "Waiting over a day", "/submissions?show=minelate", lates.length > 0], [by.length, "You decided this week", "/records?show=bymine"]];
     body = mine.map((r) => row(r, idea(r), open_(r, "Review and decide")));
     groups = [[`With ${MAYA.name}, being prepared`, held(MAYA.id).map(line)], ["With brokers", sent], [`With ${INGRID.name}`, held(INGRID.id).map(line)]];
   }
@@ -74,7 +74,7 @@ export default async function Home() {
   if (user.role === "compliance") {
     const { against } = F, broken = (await Promise.all(ids.map(async (id) => (await getRecord(id)).check.ok))).filter((ok) => !ok).length, t = top?.decided;
     h = n ? `${word(n)} ${n === 1 ? "record" : "records"} to read.` : "You’ve read everything."; day = t ? <>Start with {top.insured}. {t.by.split(" ")[0]} {DONE[t.act].toLowerCase()} it{t.differs ? <> when the agents suggested {({ quote: "quoting", decline: "declining", refer: "referring it", ask_broker: "asking the broker first" })[t.suggested]}</> : ""}.</> : "New decisions appear here as they are made."; btn = n ? ["Read the record", `/records/${top.id}`] : null;
-    nums = [[week.length, "Decided this week", "/submissions?show=week"], [against.length, "Went against the agents", "/submissions?show=againstweek", against.length > 0], [F.decided.filter((d) => !d.decided.reason).length, "Missing a reason", "/submissions?show=noreason"], [broken, "Changed after signing", "/submissions?show=changed", broken > 0]];
+    nums = [[week.length, "Decided this week", "/records?show=week"], [against.length, "Went against the agents", "/records?show=againstweek", against.length > 0], [F.decided.filter((d) => !d.decided.reason).length, "Missing a reason", "/records?show=noreason"], [broken, "Changed after signing", "/records?show=changed", broken > 0]];
     body = mine.map((r) => <div className="it" key={r.id}><div><Link className="nm" href={`/records/${r.id}`}>{r.insured}</Link> <span className="mut" style={{ marginLeft: 6 }}>{money(r.value)}, {DONE[r.decided!.act].toLowerCase()} {r.decided!.on}</span><p><Ai />Suggested: {suggests(r.decided!.suggested)}. {r.decided!.by.split(" ")[0]} wrote: “{r.decided!.reason}”</p></div><Link className="btn" href={`/records/${r.id}`}>Read the record</Link></div>);
     groups = [[`With ${ROB.name}`, held(ROB.id).map(line)], [`With ${INGRID.name}`, held(INGRID.id).map(line)]];
   }

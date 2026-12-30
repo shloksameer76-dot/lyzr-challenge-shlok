@@ -1,10 +1,8 @@
 "use client";
-/** What stays in place while people move around: messages, the add dialog, search, and keeping the agents at work on new files. */
-import Link from "next/link";
+/** What stays in place while people move around: messages, the add dialog, answers, and keeping the agents at work on new files. */
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { createAction, remindAction, sampleReplyAction, startOverAction } from "@/app/actions";
-import type { Answer } from "@/lib/agents/intelligence";
 import { AskPanel } from "./ask";
 import { Ic } from "./icons";
 
@@ -13,7 +11,6 @@ const send = (name: string, detail?: unknown) => dispatchEvent(new CustomEvent(n
 /** Shows a short message at the bottom right. */
 export const say = (text: string, action?: Say["action"]) => send("cr-say", { text, action });
 export const openAdd = (files: File[] = []) => send("cr-add", files);
-export const openSearch = () => send("cr-search");
 
 export async function startRead(id: string, reread = false, saved = false): Promise<string | undefined> {
   try {
@@ -22,8 +19,7 @@ export async function startRead(id: string, reread = false, saved = false): Prom
   } catch { /* the read carries on at the server, and the page shows how far it got */ }
 }
 
-export type Found = { id: string; name: string; note: string; href: string };
-export function Desk({ who, next, active, replies, brokers, rows }: { who: string; next: string[]; active: boolean; replies: { id: string; from: string }[]; brokers: string[]; rows: Found[] }) {
+export function Desk({ who, next, active, replies, brokers }: { who: string; next: string[]; active: boolean; replies: { id: string; from: string }[]; brokers: string[] }) {
   const router = useRouter(), path = usePathname(), started = useRef(new Set<string>()), busy = useRef(false);
   const [msg, setMsg] = useState<Say | null>(null), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
@@ -65,7 +61,6 @@ export function Desk({ who, next, active, replies, brokers, rows }: { who: strin
   }, [waiting, from, router]);
   return <>
     <Add brokers={brokers} />
-    <Search rows={rows} />
     <AskPanel />
     <div id="toast" aria-live="polite">{msg && <div className="toast" role="status">{msg.text}{msg.action && <button onClick={() => { setMsg(null); msg.action![1](); }}>{msg.action[0]}</button>}</div>}</div>
   </>;
@@ -126,34 +121,8 @@ function Add({ brokers }: { brokers: string[] }) {
   </form></div>;
 }
 
-/* Search, and the fifth agent */
-function Search({ rows }: { rows: Found[] }) {
-  const [open, setOpen] = useState(false), [q, setQ] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState(""), [a, setA] = useState<Answer | null>(null), path = usePathname();
-  useEffect(() => {
-    const show = () => setOpen(true), key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); if ((e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test((e.target as Element).tagName)) || ((e.metaKey || e.ctrlKey) && e.key === "k")) { e.preventDefault(); setOpen(true); } };
-    addEventListener("cr-search", show); addEventListener("keydown", key); return () => { removeEventListener("cr-search", show); removeEventListener("keydown", key); };
-  }, []);
-  useEffect(() => setOpen(false), [path]);
-  if (!open) return null;
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean), hits = rows.filter((r) => words.every((w) => `${r.name} ${r.note} ${r.id}`.toLowerCase().includes(w))).slice(0, 6);
-  const ask = async () => {
-    if (busy || q.trim().length < 3) return;
-    setBusy(true); setError(""); setA(null);
-    try { const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: q, current: /TF-\d+/.exec(path)?.[0] }) }), j = await r.json(); if (r.ok) setA(j); else setError(j.error); } catch { setError("The connection dropped. Try again."); }
-    setBusy(false);
-  };
-  return <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}><form className="dlg wide" role="dialog" aria-label="Search" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
-    <div className="act"><input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setA(null); setError(""); }} placeholder="Find a business, or ask a question" aria-label="Search or ask" maxLength={500} /><button className="btn k" disabled={busy || q.trim().length < 3}>{busy ? "Looking" : "Ask the agents"}</button></div>
-    {error && <p className="error" role="alert">{error}</p>}
-    {busy && <p className="mut pulse">Looking through the files and records</p>}
-    {a ? <div><p style={{ whiteSpace: "pre-wrap" }}>{a.answer}</p>{a.sources.length > 0 && <p className="sm" style={{ marginTop: 8 }}>From {a.sources.map((s, i) => <span key={s.ref}>{i > 0 && ", "}<Link className="src" href={s.href}>{s.label}</Link></span>)}</p>}</div>
-      : !busy && <div className="res">{hits.map((h) => <Link key={h.id + h.href} href={h.href}><b>{h.name}</b><span className="mut">{h.note}</span></Link>)}{!hits.length && <p className="mut">No business matches. Press Enter to ask the agents instead.</p>}</div>}
-  </form></div>;
-}
-
 /* Small buttons */
 export const AddButton = ({ children, k = false }: { children: React.ReactNode; k?: boolean }) => <button className={`btn ${k ? "k" : ""}`} onClick={() => openAdd()}>{children}</button>;
-export const SearchButton = () => <button onClick={openSearch}><Ic n="search" s={14} />Search<kbd>/</kbd></button>;
 export function Remind({ id, name, done, soft = false }: { id: string; name: string; done: boolean; soft?: boolean }) {
   const [busy, start] = useTransition(), [on, setOn] = useState(done);
   return <button className={`btn ${soft ? "soft" : ""}`} disabled={busy || on} onClick={() => start(async () => { const r = await remindAction(id); if (r.error) { say(r.error); return; } setOn(true); say(`${name} will see a reminder on their Home.`); })}>{on ? "Reminded" : soft ? <><Ic n="bell" s={13} />Remind</> : `Remind ${name.split(" ")[0]}`}</button>;

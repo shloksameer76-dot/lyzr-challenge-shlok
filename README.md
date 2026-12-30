@@ -25,6 +25,21 @@ Choose **Start over** in the top strip to have the agents read the samples. The 
 
 Drop the four files in `samples/to-add/alder-creek-brewing/` onto Home. When the agents have drafted the email, approve it, choose **Add the reply**, paste `reply/reply.txt` and attach `reply/covington_building_letter.pdf`. The reply contradicts the first schedule, so someone has to settle which is right.
 
+## The screens
+
+| Screen | What it is for |
+| --- | --- |
+| Home | What needs you today, what the agents caught and how long brokers wait. It changes with your role |
+| Intelligence | Follow one submission through each agent, open the source behind any value, or ask a question |
+| Shared inbox | Every email in and out, tied to its submission |
+| Submissions | Open work: all of it, what needs you, and what is with brokers |
+| Decision records | Who decided, why, what the agents suggested and what they saw |
+| Policy system | What was sent, by whom and when, and what is waiting to be checked and sent. Simulated |
+| Reports | Speed, outcomes, reasons, brokers and workload. Every figure opens the submissions behind it |
+| Appetite guide | The rules that code applies, written for this sample |
+
+The bar on top of every screen finds a business or broker in the browser, without the model. A question goes to the Intelligence agent, and its answer opens on the right with sources. Press `/` to reach it.
+
 ## The agents
 
 | Agent | What it does | What code does around it |
@@ -78,7 +93,7 @@ The tests use a stand-in for Gemini, so they need no key.
 | `src/lib/guidelines.ts` | Tarnfield's appetite rules, applied by code |
 | `src/lib/submissions.ts` | Everything a person can do, with its permission checks |
 | `src/lib/record.ts` | The record, which can be added to but not changed |
-| `src/lib/figures.ts`, `src/lib/filters.ts` | Every number on Home, Submissions, Decision records, Reports and Intelligence, worked out once |
+| `src/lib/figures.ts`, `src/lib/filters.ts` | Every number on Home, Submissions, Decision records, Policy system, Reports and Intelligence, worked out once |
 | `src/lib/path.ts` | One submission followed through the agents, for Intelligence |
 | `src/lib/copy.ts`, `src/lib/view.ts`, `src/lib/words.ts` | The words people read |
 | `src/lib/agents/letter.ts` | Checks that the questions to the broker cover every gap and accuse nobody, and sets out the letter |

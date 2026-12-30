@@ -3,7 +3,7 @@
  * takes out anything that accuses or gives away our own records, and sets the letter out the same way each time.
  */
 import { FACTS, type Check, type Fact, type FactKey, type Finding, type Question, type Recommendation } from "../domain";
-import { list } from "../format";
+import { cap, list } from "../format";
 import { conflictsIn, locationsOf, missingFacts } from "../guidelines";
 import { placeName } from "../schedule";
 
@@ -67,7 +67,7 @@ export function completeQuestions(questions: Question[], state: State, findings:
 
 /** The letter. The questions are the agent's, and everything around them is ours. */
 export function letter(rec: Recommendation, insured: string, contact: string): Recommendation["broker_email"] {
-  const first = contact.split(" ")[0], ask = [...rec.questions].sort((a, b) => Number(b.blocks_decision) - Number(a.blocks_decision)).map((q) => q.question.trim().replaceAll(`${first}’s `, "your ")), one = ask.length === 1;
+  const first = contact.split(" ")[0], ask = [...rec.questions].sort((a, b) => Number(b.blocks_decision) - Number(a.blocks_decision)).map((q) => cap(q.question.trim().replaceAll(`${first}’s `, "your "))), one = ask.length === 1;
   if (rec.action === "decline" || !ask.length) return { subject: "", body: "" };
   const lead = `${rec.action === "ask_broker" ? "Before we can take it further, could" : "Could"} you help with ${one ? "this" : "the following"}?`;
   return {

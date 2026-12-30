@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { FileView, type FileProps } from "@/components/file-view";
+import { Top } from "@/components/top";
 import { requireUser } from "@/lib/auth";
 import { whatChanged } from "@/lib/changes";
 import { getDesk, hasReply } from "@/lib/desk";
@@ -14,11 +15,11 @@ import { docWords } from "@/lib/words";
 import { guideRows, tabName, toRow } from "@/lib/view";
 import { hazardFor } from "@/standins/policy-system";
 
-type Params = { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; src?: string }> };
+type Params = { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; src?: string; send?: string }> };
 export async function generateMetadata({ params }: Params) { return { title: (await getSubmission((await params).id))?.insured || "Submission" }; }
 
 export default async function Page({ params, searchParams }: Params) {
-  const user = await requireUser(), { id } = await params, { tab, src } = await searchParams, desk = await getDesk(), s = desk.subs.find((x) => x.id === id);
+  const user = await requireUser(), { id } = await params, { tab, src, send } = await searchParams, desk = await getDesk(), s = desk.subs.find((x) => x.id === id);
   if (!s) notFound();
   const [docs, run, record] = await Promise.all([getDocs(id), getRun(id), getRecord(id)]), result = run?.result ?? null, facts = result?.facts ?? [], row = toRow(s, desk.subs, desk.now);
   const saved = !run || run.status === "failed" ? await savedFor(id) : undefined;
@@ -30,7 +31,7 @@ export default async function Page({ params, searchParams }: Params) {
   const earlier = run && run.version > 1 && run.status === "done" && !run.stale ? await getEarlierResult(id, run.version) : undefined, twins = closed ? [] : twinsOf(s, desk.subs);
   const files = (list: { ref: string; filename: string }[]) => (list ?? []).filter((d) => !/^Broker's /.test(d.filename)).map((d) => ({ ref: d.ref, name: d.filename }));
   const props: FileProps = {
-    row, me: { id: user.id, name: user.name, role: user.role }, start: { tab: tab === "emails" || tab === "record" ? tab : "overview", src },
+    row, me: { id: user.id, name: user.name, role: user.role }, start: { tab: tab === "emails" || tab === "record" ? tab : "overview", src, send: !!send },
     docs: docs.map(({ id: key, ref, filename, lines }) => ({ id: key, ref, filename, lines, name: name(ref) })),
     run: run ? { version: run.version, status: run.status, stage: run.stage, stale: run.stale, error: run.error, note: run.note } : null, noKey: !run && sampleMode() && !s.sample, live: isLive(result), result, saved: saved ? longDate(saved.readAt.slice(0, 10)) : null,
     records: [...(result?.records ?? []), ...hazards, ...cited], conflicts: conflictsIn(facts), missing: facts.length ? missingFacts(facts) : [], guide: result ? guideRows(result, (ref) => docWords(docs, ref, row.first)) : [],
@@ -44,5 +45,5 @@ export default async function Page({ params, searchParams }: Params) {
     decided: closed && last ? { by: last.actor, reason: last.p.reason, act: last.p.decision } : null, reopen: closed && mayReopen(user, last?.actor),
     send: closed && last && result && MAY_PREPARE.includes(user.role) ? { fields: policyMessage(s, { decision: last.p.decision, reason: last.p.reason, by: last.actor, at: last.at }, result) } : null, sent: sentNow ? { ref: sentNow.p.ref, by: sentNow.actor, at: when(sentNow.at) } : null,
   };
-  return <FileView key={id + user.id} {...props} />;
+  return <Top><FileView key={id + user.id} {...props} /></Top>;
 }

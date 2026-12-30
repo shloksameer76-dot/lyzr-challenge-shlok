@@ -1,5 +1,5 @@
 import { switchAction } from "@/app/actions";
-import { Desk, StartOver, type Found } from "@/components/desk";
+import { Desk, StartOver } from "@/components/desk";
 import { Ic } from "@/components/icons";
 import { requireUser } from "@/lib/auth";
 import { INGRID, MAYA, ROB, SAMUEL, agentWork, getDesk, hasReply } from "@/lib/desk";
@@ -18,13 +18,12 @@ export default async function Layout({ children }: { children: React.ReactNode }
     : d.decided && !d.decided.read ? [SAMUEL.id, `/records/${d.id}`, "As Samuel, read Delmar’s record"] : [MAYA.id, "/", "You have seen the whole path"];
   // Without a key only the samples can be shown. Anything else waits, and its page says why.
   const unread = subs.filter((s) => s.status === "new" && !s.run_status && (s.sample || !sampleMode())).map((s) => s.id);
-  const found: Found[] = rows.map((r) => ({ id: r.id, name: r.insured, note: r.decided ? `${r.kind}. Decided` : `${r.kind}. ${r.holder === "broker" ? "With the broker" : `With ${r.holderName}`}`, href: r.decided ? `/records/${r.id}` : `/submissions/${r.id}` }));
   return <div className="screen">
     <a href="#main" className="skip">Skip to content</a>
     <nav className="strip" aria-label="Demo controls"><span className={`note ${work.live ? "live" : ""}`}>{sampleMode() ? "Sample data. The agents aren’t live yet." : work.mixed ? "The agents are live now. Start over to have them read the samples." : "Sample data. The agents are live."}</span><i />
       {USERS.map((u) => <form key={u.id} action={switchAction.bind(null, u.id, "/")}><button className={`p ${u.id === user.id ? "on" : ""}`}>{u.name.split(" ")[0]}</button></form>)}<StartOver />
       <form action={switchAction.bind(null, next[0], next[1])}><button className="nx">Next: {next[2]}<Ic n="arrow-right" s={13} /></button></form></nav>
     {children}
-    <Desk who={user.id} next={unread} active={subs.some((s) => s.run_status === "running")} replies={subs.filter((s) => s.status === "broker" && !s.replied_at && hasReply(s)).map((s) => ({ id: s.id, from: s.contact }))} brokers={policySystemData.brokers.map((b) => b.name)} rows={found} />
+    <Desk who={user.id} next={unread} active={subs.some((s) => s.run_status === "running")} replies={subs.filter((s) => s.status === "broker" && !s.replied_at && hasReply(s)).map((s) => ({ id: s.id, from: s.contact }))} brokers={policySystemData.brokers.map((b) => b.name)} />
   </div>;
 }

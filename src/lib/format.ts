@@ -22,3 +22,5 @@ export function tabName(filename: string, first: string, whole = false) {
   const base = filename.replace(/\.\w+$/, "").replace(/^\d{1,2}[ _.-]+(?=[a-z])/i, "").replace(/[ -]+/g, "_"), t = TAB.find(([re]) => re.test(base))?.[1] ?? cap(base.replace(/_/g, " ").toLowerCase());
   return t.length > 24 && !whole ? t.slice(0, 22).trim() + "…" : t;
 }
+/** Whether the text in the bar on top reads as a question, so that Enter asks it instead of opening the first name. */
+export const asksSomething = (t: string) => /\?\s*$/.test(t) || (/^(who|what|whats|what's|why|when|which|where|how|is|are|was|were|does|do|did|has|have|had|can|could|should|will|show|list|tell|compare|explain|summari[sz]e|find)\b/i.test(t.trim()) && t.trim().split(/\s+/).length > 2);

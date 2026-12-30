@@ -27,6 +27,8 @@ async function agree() {
   assert.equal(F.reads.length, F.work.done.length); assert.equal(F.work.documents, all.filter((s) => s.run_status === "done").reduce((n, s) => n + s.docs, 0));
   const secs = F.reads.flatMap((x) => (x.secs === null ? [] : [x.secs])); assert.ok(Math.abs((F.work.average ?? 0) - (fig.mean(secs) ?? 0)) < 1e-9);
   for (const x of F.points(rows)) assert.equal(x.n, F.reads.find((y) => y.r.id === x.r.id)!.points);
+  // The policy system: every decided submission is sent, waiting, or a short sample record, and never two of these.
+  assert.deepEqual(ids([...F.policy.waiting.map((w) => w.r), ...F.policy.sent.filter((x) => !x.reopened).map((x) => x.r), ...F.policy.short]), ids(list("decided"))); assert.deepEqual(ids(F.unread), ids(list("read")));
   return F;
 }
 test("every page agrees on an unread desk", async () => { const F = await agree(); assert.deepEqual([F.open.length, F.week.length, F.work.done.length, F.asked.length], [8, 5, 0, 0]); assert.equal(F.average!.toFixed(1), "0.9"); });
@@ -39,6 +41,17 @@ test("every page still agrees after a full day's work", async () => {
   assert.deepEqual([F.open.length, F.week.length, F.asked.length, F.replied.length], [7, 6, 1, 1]); assert.deepEqual(F.turned.slice(0, 2).map((t) => [t.r.insured, t.act, t.by]), [["Tolland Furniture", "decline", ingrid.name], ["Tolland Furniture", "refer", rob.name]]);
   assert.ok(F.answers.some((a) => a.r.id === x), "asking the broker is a first answer"); assert.ok(F.against.some((r) => r.id === tolland));
   assert.equal(filters.listed((await desk.getDesk()).rows, "mine", sam).length, 0);
+});
+test("a decision waits for the policy system until it is sent, and again after it is reopened", async () => {
+  const x = await id("Tolland"), names = (F: Awaited<ReturnType<typeof agree>>) => [F.policy.waiting.map((w) => w.r.insured), F.policy.sent.map((e) => [e.r.insured, e.reopened]), F.policy.short.length];
+  assert.deepEqual(names(await agree()), [["Tolland Furniture"], [], 5]);
+  await subs.sendToPolicySystem(x, maya); const F = await agree(); assert.deepEqual(names(F), [[], [["Tolland Furniture", false]], 5]); assert.equal(F.policy.sent[0].fields.Decision, "Decline");
+  await subs.reopen(x, ingrid, "New survey arrived."); assert.deepEqual(names(await agree()), [[], [["Tolland Furniture", true]], 5]);
+});
+test("the bar on top tells a name from a question", async () => {
+  const { asksSomething } = await import("../src/lib/format");
+  for (const t of ["Which files are waiting for a broker?", "delmar?", "who decided harlan mills", "show me declined files"]) assert.equal(asksSomething(t), true, t);
+  for (const t of ["Delmar", "delmar print", "Carrow Partners", "TF-2101", "Will Smith"]) assert.equal(asksSomething(t), false, t);
 });
 test("the path of a submission shows how far the agents got", async () => {
   const x = await id("Delmar"), view = async () => { const { subs: all, rows } = await desk.getDesk(), s = all.find((y) => y.id === x)!, r = rows.find((y) => y.id === x)!; return { s, r, docs: await subs.getDocs(x) }; }, v = await view();
