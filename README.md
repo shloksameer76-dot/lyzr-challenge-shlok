@@ -30,14 +30,14 @@ Drop the four files in `samples/to-add/alder-creek-brewing/` onto Home. When the
 | Agent | What it does | What code does around it |
 |---|---|---|
 | Intake | Reads every document into facts, each with its line and exact words | Checks that the words are really on that line. Anything else is marked |
-| Verification | Searches past policies, open submissions, the broker and hazard data, and chooses its own searches | Removes sources that do not exist, and completes the ones a contradiction needs |
+| Verification | Judges what our own records say about this business, and searches again for former or related names | Looks up the name, each address, the broker and the hazards first. Removes sources that do not exist, and completes the ones a contradiction needs |
 | Risk | Names what makes this business better or worse than its peers | Drops any factor without evidence |
 | Triage | Suggests one next step and drafts the broker email | Cannot suggest a step that the appetite guide rules out |
 | Intelligence | Answers questions about the open submissions | Answers link to their sources |
 
 The appetite guide is applied by code, never by a model. The agents suggest. Only an underwriter can quote, decline or refer.
 
-**When Gemini is busy** an agent tries three times, then moves to a second and a third free model. If they are all busy, the read stops, what is finished is kept, and **Try again** repeats only the step that failed.
+**When Gemini is busy** an agent tries twice, then moves to a second and a third free model. If they are all busy it goes round once more after a pause. Then the read stops, what is finished is kept, and **Try again** repeats only the step that failed.
 
 **Saved runs.** `npm run save-runs` has the real agents read every sample and keeps the results in `samples/saved-runs/`, with their date and model. They are used only for exactly the same files, and are labelled as saved runs in the app and on the record.
 

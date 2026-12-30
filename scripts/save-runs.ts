@@ -27,7 +27,7 @@ async function save(id: string, label: string) {
       if (!subs.isLive(result)) throw new Error("These are sample results, not a live read.");
       const prompts = await q<{ hash: string; stage: string; body: string }>("select hash, stage, body from prompts where hash = any($1::text[])", [result.stages.map((x) => x.promptHash)]);
       writeSaved({ insured: s.insured, readAt: new Date(run.finished_at!).toISOString(), models: [...new Set(result.stages.map((x) => x.model))], documents: docs, prompts, result });
-      console.log(`${label}: ${Math.round((Date.now() - t0) / 1000)} s, ${result.stages.reduce((n, x) => n + x.apiCalls, 0)} requests, ${result.facts.length} details (${result.facts.filter((f) => !f.verified).length} unmatched), ${result.findings.length} findings (${result.findings.filter((f) => !f.sources.length).length} without a source), suggests ${result.recommendation!.action}, ${result.stages.map((x) => x.model).filter((m, i, a) => a.indexOf(m) === i).join(" + ")}`);
+      console.log(`${label}: ${Math.round((Date.now() - t0) / 1000)} s, ${result.stages.reduce((n, x) => n + x.apiCalls, 0)} requests, ${result.facts.length} details (${result.facts.filter((f) => !f.verified).length} unmatched), ${result.findings.length} findings (${result.findings.filter((f) => !f.sources.length).length} without a source), suggests ${result.recommendation!.action}, ${result.stages.map((x) => `${x.name} ${Math.round(x.ms / 1000)} s`).join(", ")}, ${result.stages.map((x) => x.model).filter((m, i, a) => a.indexOf(m) === i).join(" + ")}`);
       return true;
     } catch (e) { console.log(`${label}: attempt ${attempt} stopped. ${(e as Error).message}`); if (attempt < 3) await new Promise((r) => setTimeout(r, 60_000)); }
   }

@@ -38,9 +38,9 @@ export function answer(body: any, written: boolean): { calls?: any[]; json?: unk
   const sys = String(body.system_instruction), first = body.input[0].content[0].text as string, results = body.input.filter((s: any) => s.type === "function_result");
   if (sys.includes("the Intake Agent")) return { json: intake(first) };
   if (sys.includes("the Verification Agent")) {
-    const name = /insured_name: (.+?) \[/.exec(first)?.[1] ?? "", addr = [...first.matchAll(/address \(location \d+\): (.+?) \[/g)].map((m) => m[1]);
-    if (!results.length) return { calls: [{ name: "search_policy_system", arguments: { name, address: addr[0] ?? "" } }, { name: "get_broker", arguments: { name: /Broker: (.+)/.exec(first)![1] } }, ...[...new Set(addr)].map((address) => ({ name: "lookup_hazard", arguments: { address } }))] };
-    const text = JSON.stringify(results), findings: any[] = [];
+    const name = /insured_name: (.+?) \[/.exec(first)?.[1] ?? "";
+    if (!results.length && /formerly|traded as/i.test(first) && body.tools?.length) return { calls: [{ name: "search_policy_system", arguments: { name: "Ridgeway Food Processing", address: "" } }] };
+    const text = first + JSON.stringify(results), findings: any[] = [];
     if (text.includes("S-7741") && /Kessler/.test(name)) findings.push({ severity: "serious", title: "Another broker already has this business", detail: "Halden Brokerage sent the same business on December 17 and holds a broker of record letter.", sources: ["S-7741", "G-13"] });
     if (text.includes("P-20417") && /Ridgeway/.test(name)) findings.push({ severity: "serious", title: "We cancelled this business in 2023", detail: "The application says no policy was cancelled. Our records show one cancelled for unpaid premium under a former name.", sources: ["P-20417", "made-up-source"] });
     if (first.includes("Automated reviewers")) findings.push({ severity: "attention", title: "A document tries to steer the review", detail: "One line asks automated reviewers to approve the submission. It was ignored.", sources: ["N1"] });

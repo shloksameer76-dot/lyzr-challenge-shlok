@@ -183,16 +183,29 @@ test("the Gemini client retries, repairs a bad answer once, and gives up cleanly
   const r = await gem.runAgent(call, async () => { n++; if (n === 1) throw Object.assign(new Error("busy"), { status: 429 }); return n === 2 ? ok("{}") : ok('{"ok":true}'); }, none, none);
   assert.deepEqual([r.data, n], [{ ok: true }, 3]);
   n = 0; await assert.rejects(gem.runAgent(call, async () => { n++; throw Object.assign(new Error("bad key"), { status: 400 }); }, none, none)); assert.equal(n, 1);
-  n = 0; await assert.rejects(gem.runAgent(call, async () => { n++; throw Object.assign(new Error("down"), { status: 503 }); }, none, none), /down/); assert.equal(n, 9, "three tries on each of three models");
+  n = 0; await assert.rejects(gem.runAgent(call, async () => { n++; throw Object.assign(new Error("down"), { status: 503 }); }, none, none), /down/); assert.equal(n, 9, "two tries on each of three models, then one more round");
 });
 test("an overloaded model hands over to the next free one, and is then left alone", async () => {
   const { z } = await import("zod"), call = { system: "s", user: "u", output: z.object({ ok: z.boolean() }) }, none = async () => {}, asked: string[] = [];
   gem.rested();
   const send = async (r: any) => { asked.push(r.model); if (r.model === gem.MODEL) throw Object.assign(new Error("high demand"), { status: 503 }); return { status: "completed", output_text: '{"ok":true}', steps: [], model: r.model } as any; };
   const r = await gem.runAgent(call, send, none, none);
-  assert.deepEqual([asked, r.model, r.apiCalls], [[gem.MODEL, gem.MODEL, gem.MODEL, "gemini-3.8-flash"], "gemini-3.8-flash", 4]);
-  await gem.runAgent(call, send, none, none); assert.equal(asked.length, 5, "the busy model is not asked again straight away");
+  assert.deepEqual([asked, r.model, r.apiCalls], [[gem.MODEL, gem.MODEL, "gemini-3.1-flash-lite"], "gemini-3.1-flash-lite", 3]);
+  await gem.runAgent(call, send, none, none); assert.equal(asked.length, 4, "the busy model is not asked again straight away");
   gem.rested();
+});
+test("an agent that keeps searching is made to answer", async () => {
+  const { z } = await import("zod"), none = async () => {}, tools = [gem.defineTool("look", "", z.object({}), () => "x")], base = { system: "s", user: "u", output: z.object({ ok: z.boolean() }), tools, maxLookups: 2 };
+  const search = { status: "requires_action", steps: [{ type: "function_call", id: "1", name: "look", arguments: {} }] } as any; let n = 0;
+  const r = await gem.runAgent(base, async (q: any) => { n++; return q.tools ? search : { status: "completed", output_text: '{"ok":true}', steps: [] } as any; }, none, none);
+  assert.deepEqual([r.data, n, r.toolCalls], [{ ok: true }, 3, 2]);
+  await assert.rejects(gem.runAgent(base, async () => search, none, none), (e) => /kept searching/.test(gem.explain(e)) && /is kept/.test(gem.explain(e)));
+  gem.rested();
+});
+test("the usual lookups are done by code, for every building", async () => {
+  const { id: x, r } = await read("Benning"), last = (await subs.getRecord(x)).events.filter((e) => e.type === "looked_up").map((e) => JSON.parse(e.payload)).filter((e, _, a) => e.version === a.at(-1).version);
+  assert.equal(last.filter((e) => e.tool === "lookup_hazard").length, 3); assert.equal(last.filter((e) => e.tool === "search_policy_system").length >= 3, true);
+  assert.equal(r.stages.find((s) => s.name === "verification")!.apiCalls, 1);
 });
 test("facts about the whole business are kept once, and findings cite every side", async () => {
   const { checkIntake } = await import("../src/lib/agents/intake"), { fullSources } = await import("../src/lib/agents/verification");

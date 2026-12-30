@@ -6,19 +6,20 @@ import { QuotaError, takeSlot } from "./limits";
 import { reply as sampleReply } from "./sample-agents/answers";
 
 export const MODEL = process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";
-/** Used in this order when the first model is overloaded. Both are on Google's free tier, with their own, separate limits. */
-const FALLBACK = (process.env.GEMINI_FALLBACK_MODELS ?? "gemini-3.8-flash,gemini-3.1-flash-lite").split(",").map((m) => m.trim()).filter((m) => m && m !== MODEL);
+/** Used in this order when the first model is overloaded. Both are on Google's free tier, with their own, separate limits. The last one allows few free requests a day. */
+const FALLBACK = (process.env.GEMINI_FALLBACK_MODELS ?? "gemini-3.1-flash-lite,gemini-3.8-flash").split(",").map((m) => m.trim()).filter((m) => m && m !== MODEL);
 /** A model that has just failed is left alone for a few minutes, so the next agent does not wait for it again. */
 const RESTING = new Map<string, number>(), REST_MS = 3 * 60_000;
 export const rested = () => RESTING.clear();
 /** Lets the file being read say why nothing is moving, for example while waiting for Gemini's limit. */
 export const waits = new AsyncLocalStorage<(note: string | null) => Promise<void>>();
-const MAX_TURNS = 8, WAITS = [5_000, 20_000], TIMEOUT_MS = 90_000;
+/** The usual number of times an agent may go and look things up. After that it has to answer from what it has. */
+const MAX_LOOKUPS = 6, RETRY_MS = 4_000, ROUND_MS = 20_000, TIMEOUT_MS = 90_000;
 
 export type Tool = { name: string; description: string; input: z.ZodType; run: (input: any) => unknown };
 export const defineTool = <T,>(name: string, description: string, input: z.ZodType<T>, run: (input: T) => unknown): Tool => ({ name, description, input, run });
 export type OnTool = (name: string, input: unknown, result: unknown) => Promise<void>;
-export type AgentCall<T> = { system: string; user: string; output: z.ZodType<T>; tools?: Tool[]; onTool?: OnTool; maxOutput?: number };
+export type AgentCall<T> = { system: string; user: string; output: z.ZodType<T>; tools?: Tool[]; onTool?: OnTool; maxOutput?: number; maxLookups?: number };
 export type AgentReply<T> = { data: T; model: string; inputTokens: number; outputTokens: number; apiCalls: number; toolCalls: number };
 
 export type Request = Interactions.InteractionCreateParams.CreateModelInteractionParamsNonStreaming;
@@ -47,6 +48,7 @@ const statusOf = (e: unknown) => (e as { status?: number })?.status;
 export function explain(e: unknown): string {
   const s = statusOf(e), text = String((e as Error)?.message ?? "");
   if (e instanceof QuotaError || e instanceof NoKeyError) return text;
+  if (e instanceof AnswerError) return `${text} What was already read is kept. Try again.`;
   if (s === 429) return "Gemini's limit for this key has been reached. What was already read is kept. Try again in a minute, or tomorrow if it was the daily limit.";
   if (s === 401 || s === 403 || /api key/i.test(text)) return "Gemini did not accept the key. Check GEMINI_API_KEY, then try again. Your documents are safe.";
   if (s === 404) return `Gemini does not offer the model ${MODEL} to this key. Check GEMINI_MODEL, then try again.`;
@@ -55,9 +57,11 @@ export function explain(e: unknown): string {
   return "Gemini did not return a usable answer. What was already read is kept. Try again.";
 }
 export class NoKeyError extends Error {}
+/** Gemini replied, but not with something we can use. The message is written for the person at the desk. */
+export class AnswerError extends Error { constructor(said: string, readonly detail = "") { super(said); } }
 /** Worth another try: rate limits, server faults and dropped connections. A bad request or a bad key is not. */
 const canRetry = (e: unknown) => { const s = statusOf(e); return !(e instanceof QuotaError) && (s === 429 || (s !== undefined && s >= 500) || /timeout|network|connection|fetch failed/i.test(String((e as Error)?.name) + String((e as Error)?.message))); };
-const waitFor = (e: unknown, attempt: number) => { const said = /retry in ([\d.]+)s/i.exec(String((e as Error)?.message))?.[1]; return Math.min(said ? Number(said) * 1000 + 500 : WAITS[attempt] * (0.8 + Math.random() * 0.4), 60_000); };
+const waitFor = (e: unknown) => { const said = /retry in ([\d.]+)s/i.exec(String((e as Error)?.message))?.[1]; return Math.min(said ? Number(said) * 1000 + 500 : RETRY_MS * (0.8 + Math.random() * 0.4), 60_000); };
 /** Waiting a few seconds does not help once a whole day's quota is used. */
 const usedUp = (e: unknown) => statusOf(e) === 429 && /per ?day/i.test(String((e as Error)?.message));
 
@@ -70,13 +74,20 @@ type Total = Omit<AgentReply<unknown>, "data">;
 export async function runAgent<T>(call: AgentCall<T>, send: Send = sendToGemini, slot: typeof takeSlot = sampleMode() ? async () => {} : takeSlot, pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<AgentReply<T>> {
   const total: Total = { model: MODEL, inputTokens: 0, outputTokens: 0, apiCalls: 0, toolCalls: 0 }, all = [MODEL, ...FALLBACK], rested = all.filter((m) => (RESTING.get(m) ?? 0) < Date.now()), models = rested.length ? rested : all;
   let first: unknown;
-  for (const [i, model] of models.entries()) {
-    try { return { data: await converse(call, model, total, { send, slot, pause }), ...total }; } catch (e) {
+  const out = new Set<string>();
+  // Moving on early is quicker than waiting for a busy model. If every model is busy, there is one more round after a pause.
+  for (const round of [1, 2]) for (const [i, model] of models.entries()) {
+    if (out.has(model)) continue;
+    if (round === 2 && i === models.findIndex((m) => !out.has(m))) { await waits.getStore()?.(`Every model is busy. Trying again in ${ROUND_MS / 1000} seconds.`); await pause(ROUND_MS); }
+    try { return { data: await converse(call, model, total, round === 1 ? 2 : 1, { send, slot, pause }), ...total }; } catch (e) {
       first ??= e;
-      // A fallback that is not offered to this key is passed over. Any other refusal would be the same on every model.
-      if (!canRetry(e) && !(model !== MODEL && statusOf(e) === 404)) throw e;
-      RESTING.set(model, Date.now() + REST_MS);
-      if (i + 1 < models.length) await waits.getStore()?.(`${model} is overloaded. Carrying on with ${models[i + 1]}.`);
+      const poor = e instanceof AnswerError, absent = model !== MODEL && statusOf(e) === 404;
+      // A bad request or a bad key would be refused by every model.
+      if (!canRetry(e) && !poor && !absent) throw e;
+      if (poor || absent || usedUp(e)) out.add(model);
+      if (!poor) RESTING.set(model, Date.now() + REST_MS);
+      const next = models.slice(i + 1).find((m) => !out.has(m));
+      if (next) await waits.getStore()?.(`${model} ${poor ? "gave no usable answer" : "is busy"}. Carrying on with ${next}.`);
     }
   }
   throw first;
@@ -86,14 +97,15 @@ export async function runAgent<T>(call: AgentCall<T>, send: Send = sendToGemini,
  * One conversation: ask the model, run the tools it calls, and repeat until it answers in the agreed shape.
  * The conversation is kept here and sent each time (store: false), so Google keeps no copy for later turns.
  */
-async function converse<T>(call: AgentCall<T>, model: string, total: Total, { send, slot, pause }: Deps): Promise<T> {
+async function converse<T>(call: AgentCall<T>, model: string, total: Total, tries: number, { send, slot, pause }: Deps): Promise<T> {
   const history: Interactions.Step[] = [{ type: "user_input", content: [{ type: "text", text: call.user }] }];
   let repairs = 0;
 
-  for (let turn = 0; turn < MAX_TURNS; turn++) {
+  for (let lookups = 0, closed = false; ; ) {
+    const tools = call.tools?.length && !closed ? call.tools : undefined;
     const request: Request = {
       model, input: history, store: false, system_instruction: call.system,
-      ...(call.tools?.length ? { tools: call.tools.map((t) => ({ type: "function" as const, name: t.name, description: t.description, parameters: toGeminiSchema(t.input) })) } : {}),
+      ...(tools ? { tools: tools.map((t) => ({ type: "function" as const, name: t.name, description: t.description, parameters: toGeminiSchema(t.input) })) } : {}),
       response_format: { type: "text", mime_type: "application/json", schema: toGeminiSchema(call.output) },
       generation_config: { thinking_level: "medium", max_output_tokens: call.maxOutput ?? 16_000 },
     };
@@ -102,8 +114,8 @@ async function converse<T>(call: AgentCall<T>, model: string, total: Total, { se
       await slot(undefined, (ms) => waits.getStore()?.(`Waiting for our limit on requests a minute. Carrying on in about ${Math.ceil(ms / 1000)} seconds.`));
       total.apiCalls++;
       try { reply = await send(request); } catch (e) {
-        if (!canRetry(e) || attempt >= WAITS.length || usedUp(e)) throw e;
-        const ms = waitFor(e, attempt);
+        if (!canRetry(e) || attempt + 1 >= tries || usedUp(e)) throw e;
+        const ms = waitFor(e);
         await waits.getStore()?.(`${statusOf(e) === 429 ? "Gemini asked us to slow down" : "Gemini is busy"}. Trying again in ${Math.ceil(ms / 1000)} seconds.`);
         await pause(ms);
       }
@@ -116,21 +128,23 @@ async function converse<T>(call: AgentCall<T>, model: string, total: Total, { se
     const calls = steps.filter((s): s is Interactions.FunctionCallStep => s.type === "function_call");
     history.push(...steps);
     if (calls.length) {
+      if (!tools) throw new AnswerError("The agent kept searching and never gave its answer.");
       for (const c of calls) {
         const tool = call.tools?.find((t) => t.name === c.name), input = tool?.input.safeParse(c.arguments);
         let result: unknown = "Unknown tool or invalid input.";
         if (tool && input?.success) { result = await tool.run(input.data); total.toolCalls++; await call.onTool?.(c.name, input.data, result); }
         history.push({ type: "function_result", name: c.name, call_id: c.id, is_error: !input?.success, result: [{ type: "text", text: JSON.stringify(result) }] });
       }
+      if (++lookups >= (call.maxLookups ?? MAX_LOOKUPS)) { closed = true; history.push({ type: "user_input", content: [{ type: "text", text: "You have searched enough. Answer now, from what you have." }] }); }
       continue;
     }
-    if (reply.status !== "completed") throw new Error(`Gemini stopped before finishing (${reply.status}).`);
+    if (reply.status !== "completed") throw new AnswerError(reply.status === "incomplete" ? "Gemini's answer was cut off before the end." : "Gemini stopped before it had finished.", String(reply.status));
     const parsed = parseJson(call.output, reply.output_text ?? "");
     if (parsed.ok) return parsed.data;
-    if (repairs++ >= 1) throw new Error(`Gemini's answer did not match the agreed format: ${parsed.error}`);
+    if (repairs++ >= 1) throw new AnswerError("Gemini answered twice in a form we could not use.", parsed.error);
+    closed = true;
     history.push({ type: "user_input", content: [{ type: "text", text: `That answer did not match the required format: ${parsed.error}. Send the full corrected JSON.` }] });
   }
-  throw new Error("The agent did not finish within its limit of steps.");
 }
 
 function parseJson<T>(schema: z.ZodType<T>, text: string): { ok: true; data: T } | { ok: false; error: string } {

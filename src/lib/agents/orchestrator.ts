@@ -81,7 +81,8 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
 
     let findings = result.findings, records = result.records, k = result.risk;
     if (stage === "verification") {
-      const v = await verificationAgent(result, s.broker, docs, async (tool, input, found) => tx(async (t) => append(t, submissionId, agent("verification"), "looked_up", LOOKUP[tool]?.(input as any) ?? tool, { version: run.version, tool, input, found })));
+      const looked = (who: Actor) => (tool: string, input: unknown, found: unknown) => tx((t) => append(t, submissionId, who, "looked_up", LOOKUP[tool]?.(input as any) ?? tool, { version: run.version, tool, input, found }));
+      const v = await verificationAgent(result, s.broker, docs, looked(agent("verification")), looked(SYSTEM));
       await save(v.stage, "risk", { findings: v.findings, records: v.records }, v.findings.length ? `Checked our records and raised ${v.findings.length} ${v.findings.length === 1 ? "point" : "points"}` : "Checked our records and found nothing of concern");
       findings = v.findings; records = v.records;
     }
@@ -141,7 +142,7 @@ export const NO_KEY = "There is no Gemini key yet, so nothing has been read. You
 /** A submission added without a name takes it from the documents, as soon as they have been read. */
 const nameIt = async (id: string, facts: RunResult["facts"]) => { const n = bestFact(facts, "insured_name")?.value.replace(/,?\s+(inc|llc|l\.l\.c|ltd|lp|llp|corp|corporation)\.?$/i, "").trim(); if (n) await q("update submissions set insured = $2 where id = $1 and insured = ''", [id, n]); };
 const LOOKUP: Record<string, (i: any) => string> = {
-  search_policy_system: (i) => `Searched the policy system for ${i.name}`,
+  search_policy_system: (i) => `Searched the policy system for ${i.name || i.address}`,
   get_broker: (i) => `Looked up the broker ${i.name}`,
   lookup_hazard: (i) => `Looked up hazard data for ${i.address}`,
   search_appetite_guide: (i) => `Searched the appetite guide for "${i.topic}"`,
