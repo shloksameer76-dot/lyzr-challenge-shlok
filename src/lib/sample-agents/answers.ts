@@ -56,8 +56,7 @@ export function answer(body: any, written: boolean): { calls?: any[]; json?: unk
     if (sample) return { json: sample };
     return { json: { action, headline: { quote: "Quote. Nothing open.", refer: "Refer. One rule needs higher authority.", decline: "Decline. Outside appetite.", ask_broker: "Go back to the broker first." }[action as string], summary: "Sample result. The agents write this part once they are connected.", reasons: [{ text: "Total insured value has been checked.", sources: ["G-02"] }, { text: "This reason has no source.", sources: ["nope"] }], counterpoints: [], questions: qs, conditions: [], broker_email: qs.length ? { subject: "A few details", body: `Dear ${contact},\n\nThank you for sending this.\n\n1. ${qs[0].question}\n\nTarnfield Underwriting` } : { subject: "", body: "" } } };
   }
-  if (!results.length) return { calls: [{ name: "list_submissions", arguments: {} }] };
-  return { json: { answer: written ? "This is where the answer appears, with links to the files it came from. Questions are answered once the agents are connected." : "Test double. The files were searched.", sources: [/TF-\d+/.exec(JSON.stringify(results))?.[0] ?? ""] } };
+  return { json: { answer: written ? "This is where the answer appears, with links to the files it came from. Questions are answered once the agents are connected." : "Test double. The files were searched.", sources: [/TF-\d+/.exec(first)?.[0] ?? ""], found: true } };
 }
 
 let n = 0;

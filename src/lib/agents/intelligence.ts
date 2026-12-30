@@ -1,59 +1,97 @@
-/** Intelligence Agent: answers a question from the team's own files. It can read, but it has no tool that changes anything. */
+/**
+ * Intelligence Agent: answers a question from the team's own files. It can read, but it has no tool that changes anything.
+ * It starts from the figures the pages show. Code then checks the answer against what it read, and an answer that does not hold up is not shown.
+ */
 import { z } from "zod";
-import { ACTION_LABEL, type RecordHit } from "../domain";
+import { type RecordHit, type User } from "../domain";
 import { q } from "../db";
-import { defineTool, runAgent } from "../gemini";
-import { getDocs, getRecord, getRun, getSubmission, listSubmissions } from "../submissions";
+import { getFigures } from "../desk";
+import { DONE } from "../format";
+import { AnswerError, defineTool, runAgent, waits } from "../gemini";
+import { totalInsuredValue } from "../guidelines";
+import { getDocs, getRecord, getRun } from "../submissions";
 import { recordTools } from "../tools/records";
-import { statusLabel } from "../copy";
+import { deskFacts, lossRun, ourRecords, queue, unfounded, type Seen } from "./desk-facts";
 import { COMMON } from "./shared";
 
 export const INTELLIGENCE_PROMPT = `${COMMON}
 
-You are the Intelligence Agent. Answer a question from a member of the underwriting team, using only what your tools return.
-- Look things up before you answer. If the tools do not hold the answer, say so plainly and say what you looked at.
-- Answer first, in one to four short sentences. Use a short list only when there are several items.
-- sources: the submission ids (TF-2041), record refs (P-20417) and appetite guide ids (G-03) the answer rests on.
+You are the Intelligence Agent. Answer a question from a member of the underwriting team, using only <desk>, <opened> and what your tools return.
+- <desk> holds every submission with who has it, how long the broker has waited, its value and its decision, already worked out. It is right. Copy its figures and its order. Do not calculate, estimate or compare dates yourself.
+- Only open submissions wait for us. A closed one is decided, and nobody is waiting on it.
+- Look up only what <desk> and <opened> do not hold. Ask for everything you need in one turn.
+- Check what the question assumes. If it takes something for granted that the records do not show, say that first. For example, if someone asks what we charged a business that Tarnfield never insured, say that we never insured it.
+- A loss run belongs to the insurer that issued it. Its premiums and claims are that insurer's, not Tarnfield's. What Tarnfield did is only in tarnfield_records and the submission's own history.
+- If the records do not hold the answer, set found to false, say plainly that you could not find it, and say what you looked at. Never fill a gap with something close.
+- Answer first, in one to four short sentences. Use a short list only when there are several items. Call people, businesses and documents by name, not by code.
+- sources: what the answer rests on: submission ids (TF-2041), record refs (P-20417, S-6120), appetite guide ids (G-03), or DESK for a total or a ranking from <desk>. Each one has to support what you say.
 - Do not make or predict a decision. If asked what to decide, set out what the file shows and say the decision belongs to the underwriter.
 - If the question has nothing to do with submissions, underwriting or these records, say that you can only help with those.`;
-const Output = z.object({ answer: z.string(), sources: z.array(z.string()) });
-export type Answer = { answer: string; sources: { ref: string; label: string; href: string }[]; model: string; secs: number };
+const Output = z.object({ answer: z.string(), found: z.boolean(), sources: z.array(z.string()) });
+export type Source = { ref: string; label: string; href?: string; text?: string };
+export type Answer = { answer: string; sources: Source[]; model: string; secs: number; /** Set when no answer held up, so none is given. */ unsure?: boolean };
 export type Before = { question: string; answer: string };
+type Asked = { user: User; current?: string; before?: Before; /** Says what is being looked at, while the person waits. */ note?: (text: string) => void; signal?: AbortSignal };
+/** The server may take 120 seconds. An answer takes 90 at most, so it is never cut off on the way. */
+export const ASK_MS = 90_000;
+const UNSURE = "I couldn’t back up an answer to this from the files and records, so I won’t guess. Try naming the submission, or ask it another way.";
 
-export async function intelligenceAgent(question: string, current?: string, before?: Before): Promise<Answer> {
-  const t0 = Date.now();
-  const records = new Map<string, RecordHit>(), seen = new Map<string, string>();
-  const tools = [
-    ...recordTools(records),
-    defineTool("list_submissions", "Lists every submission with its broker, status, recommendation and start date.", z.object({}), async () => (await listSubmissions()).map((s) => {
-      seen.set(s.id, s.insured);
-      return { id: s.id, insured: s.insured, broker: s.broker, status: statusLabel(s.status), received: s.received_at, cover_starts: s.effective_date, recommendation: s.result?.recommendation ? `${ACTION_LABEL[s.result.recommendation.action]}. ${s.result.recommendation.headline}` : "not ready" };
-    })),
-    defineTool("open_submission", "Opens one submission: details, appetite guide checks, findings, risk factors, claims and recommendation.", z.object({ id: z.string().describe("Submission id, such as TF-2041") }), async (i) => {
-      const s = await getSubmission(i.id), r = s && (await getRun(s.id));
-      if (!s) return "No submission has that id.";
-      seen.set(s.id, s.insured);
-      const x = r?.result;
-      return { id: s.id, insured: s.insured, broker: s.broker, status: statusLabel(s.status), details: x?.facts.map((f) => ({ detail: f.key, location: f.location, value: f.value, from: f.enteredBy ? `entered by ${f.enteredBy.name}` : f.doc })), claims: x?.losses, checks: x?.checks.map((c) => ({ id: c.id, title: c.title, result: c.result, detail: c.detail })), findings: x?.findings, risk: x?.risk, recommendation: x?.recommendation && { ...x.recommendation, broker_email: undefined } };
-    }),
-    defineTool("read_documents", "Returns the full text of a submission's documents.", z.object({ id: z.string() }), async (i) => (await getDocs(i.id)).map((d) => ({ filename: d.filename, text: d.lines.map((l) => l.text).join("\n").slice(0, 20_000) }))),
-    defineTool("read_history", "Returns what happened to a submission: who did what, when, and the reasons given for decisions.", z.object({ id: z.string() }), async (i) => {
-      const s = await getSubmission(i.id);
-      if (!s) return "No submission has that id.";
-      seen.set(s.id, s.insured);
-      return (await getRecord(i.id)).events.filter((e) => e.type !== "looked_up").map((e) => { const p = JSON.parse(e.payload); return { at: e.at, who: `${e.actor}, ${e.role}`, what: e.summary, reason: p.reason }; });
-    }),
-  ];
-  const r = await runAgent({ system: INTELLIGENCE_PROMPT, user: `${current ? `The person has submission ${current} open.\n` : ""}${before ? `Just before this they asked: ${before.question}\nYou answered: ${before.answer}\n` : ""}Question: ${question}`, output: Output, tools });
-  const sources = [...new Set(r.data.sources)].flatMap((ref) => {
-    if (seen.has(ref)) return [{ ref, label: seen.get(ref)!, href: `/submissions/${ref}` }];
-    const h = records.get(ref);
-    return h ? [{ ref, label: h.title, href: h.kind === "guideline" ? `/guide#${ref}` : "/guide" }] : [];
-  });
-  return { answer: r.data.answer, sources, model: r.model, secs: (Date.now() - t0) / 1000 };
+export async function intelligenceAgent(question: string, { user, current, before, note = () => {}, signal }: Asked): Promise<Answer> {
+  const t0 = Date.now(), slow = new AbortController(), timer = setTimeout(() => slow.abort(new AnswerError("This took too long, so it was stopped.")), ASK_MS), either = signal ? AbortSignal.any([signal, slow.signal]) : slow.signal;
+  try {
+    note("Checking today’s desk");
+    const F = await getFigures(), rows = [...F.open, ...F.decided], find = (id: string) => rows.find((r) => r.id === id), records = new Map<string, RecordHit>(), opened = new Map<string, unknown>(), queued = queue(F);
+    const seen: Seen = { text: "", premiums: [], open: F.open, closed: F.decided, longest: queued[0] };
+    const keep = <T,>(x: T): T => { seen.text += `\n${JSON.stringify(x)}`; return x; }, none = "No submission has that id.";
+    const open = async (id: string) => {
+      const r = find(id); if (!r) return none;
+      note(`Opening ${r.insured}`);
+      const x = (await getRun(id))?.result, ours = ourRecords(r.insured, x); ours.forEach((h) => records.set(h.ref, h));
+      if (x) seen.premiums.push({ insured: r.insured, items: x.premiums, ours: ours.some((h) => h.kind === "policy") });
+      const file = { id, insured: r.insured, broker: r.broker, contact: r.contact, state: r.decided ? `Closed. ${DONE[r.decided.act]} by ${r.decided.by}` : r.holder === "broker" ? "Open, with the broker" : `Open, with ${r.holderName}`,
+        tarnfield_records: ours.length ? ours.map((h) => `${h.ref} ${h.kind}: ${h.title}. ${h.body}`) : "Tarnfield has never insured or quoted this business before, as far as our records show.", ...(x ? {
+          details: x.facts.map((f) => ({ detail: f.key, location: f.location || undefined, value: f.value, from: f.enteredBy ? `entered by ${f.enteredBy.name}` : f.doc })), insured_value: totalInsuredValue(x.facts).total, loss_run: lossRun(x, ours), missing_or_conflicting: r.gap.n ? `${r.gap.title}. ${r.gap.note}` : "nothing",
+          checks: x.checks.map((c) => `${c.id} ${c.title}: ${c.result}. ${c.detail}`), findings: x.findings.map((f) => `${f.title}. ${f.detail}`), risk: x.risk, recommendation: x.recommendation && { ...x.recommendation, broker_email: undefined } } : { details: "This is a short sample record with no documents, or the agents have not read it yet." }) };
+      opened.set(id, file); return keep(file);
+    };
+    const says: Record<string, (i: any) => string> = { search_policy_system: (i) => `Searching our policies for ${i.name || i.address}`, get_broker: (i) => `Looking up ${i.name}`, lookup_hazard: (i) => `Checking the hazard data for ${String(i.address).split(",")[0]}`, search_appetite_guide: () => "Reading the appetite guide" };
+    const tools = [
+      ...recordTools(records).map((t) => ({ ...t, run: async (i: any) => { note(says[t.name](i)); return keep(await t.run(i)); } })),
+      defineTool("open_submission", "Opens one submission: details, appetite guide checks, findings, risk factors, the loss run, what Tarnfield has on record, and the recommendation.", z.object({ id: z.string().describe("Submission id, such as TF-2041") }), (i) => opened.get(i.id) ?? open(i.id)),
+      defineTool("read_documents", "Returns the full text of a submission's documents, as the broker sent them. A loss run in them was issued by another insurer.", z.object({ id: z.string() }), async (i) => { const r = find(i.id); if (!r) return none; note(`Reading ${r.insured}’s documents`); if (!opened.has(i.id)) await open(i.id); return keep((await getDocs(i.id)).map((d) => ({ filename: d.filename, text: d.lines.map((l) => l.text).join("\n").slice(0, 20_000) }))); }),
+      defineTool("read_history", "Returns what happened to a submission: who did what, when, and the reasons given for decisions.", z.object({ id: z.string() }), async (i) => {
+        const r = find(i.id); if (!r) return none;
+        note(`Reading the record of ${r.insured}`);
+        return keep((await getRecord(i.id)).events.filter((e) => e.type !== "looked_up").map((e) => { const p = JSON.parse(e.payload); return { at: e.at, who: `${e.actor}, ${e.role}`, what: e.summary, reason: p.reason }; }));
+      }),
+    ];
+    // What the question is plainly about is opened before the agent starts, which saves it a request.
+    const about = (text: string) => rows.filter((r) => r.insured.split(" ")[0].length > 3 && text.toLowerCase().includes(r.insured.split(" ")[0].toLowerCase())).slice(0, 2), now = about(question), named = now.length ? now : about(before?.question ?? "");
+    for (const id of new Set([...(named.length ? named.map((r) => r.id) : current && find(current) ? [current] : [])])) await open(id);
+    const desk = deskFacts(F, user); seen.text += `\n${desk}\n${question}\n${before?.question ?? ""}\n${before?.answer ?? ""}`;
+    const known = (refs: string[], answer: string): Source[] => {
+      // A business the answer names is a source, whether or not the agent listed it.
+      const all = [...new Set([...refs, ...rows.filter((r) => answer.toLowerCase().includes(r.insured.toLowerCase())).map((r) => r.id)])];
+      return all.flatMap((ref): Source[] => {
+        const r = find(ref), h = records.get(ref);
+        if (r) return [{ ref, label: r.insured, href: r.decided ? `/records/${ref}` : `/submissions/${ref}` }];
+        if (ref === "DESK") return [{ ref: "Desk", label: "Today’s figures", href: "/reports" }];
+        return h ? [{ ref, label: h.title, ...(h.kind === "guideline" ? { href: `/guide#${ref}` } : { text: h.body }) }] : [];
+      });
+    };
+    const faults = (d: z.infer<typeof Output>) => [...unfounded(question, d.answer, seen), ...(d.found && !known(d.sources, d.answer).length ? ["The answer names no source that exists. Give the ids it rests on, or set found to false."] : [])];
+    note("Working out the answer");
+    const r = await waits.run(async (n) => { if (n) note(n.replace(/^\S*gemini\S*/i, "Gemini")); }, () => runAgent({
+      system: INTELLIGENCE_PROMPT, output: Output, tools, maxLookups: 4, signal: either,
+      review: (d) => { note("Checking the answer against its sources"); return faults(d).join(" ") || null; },
+      user: `${desk}\n${opened.size ? `<opened>\n${JSON.stringify([...opened.values()])}\n</opened>\n` : ""}${current && find(current) ? `The person has ${find(current)!.insured} (${current}) open.\n` : ""}${before ? `Just before this they asked: ${before.question}\nYou answered: ${before.answer}\n` : ""}Question: ${question}`,
+    }));
+    const bad = faults(r.data).length > 0;
+    return { answer: bad ? UNSURE : r.data.answer, sources: bad ? [] : known(r.data.sources, r.data.answer), model: r.model, secs: (Date.now() - t0) / 1000, ...(bad ? { unsure: true } : {}) };
+  } finally { clearTimeout(timer); }
 }
 export async function logQuestion(user: string, question: string, a: Answer | null) {
-  await q("insert into questions (asked_by, question, answer) values ($1,$2,$3)", [user, question, a && JSON.stringify(a)]);
+  await q("insert into questions (asked_by, question, answer) values ($1,$2,$3)", [user, question, a && !a.unsure ? JSON.stringify(a) : null]);
 }
 export async function questionsToday(user: string) { return (await q<{ n: number }>("select count(*)::int as n from questions where asked_by = $1 and at > now() - interval '1 day'", [user]))[0].n; }
 /** How many questions this agent was asked, and how many it answered. */

@@ -48,7 +48,7 @@ The bar on top of every screen finds a business or broker in the browser, withou
 | Verification | Judges what our own records say about this business, and searches again for former or related names | Looks up the name, each address, the broker and the hazards first. Removes sources that do not exist, and completes the ones a contradiction needs |
 | Risk | Names what makes this business better or worse than its peers | Drops any factor without evidence |
 | Triage | Suggests one next step and drafts the broker email | Allows only the steps the appetite guide leaves open. A clear decline is always suggested as a decline |
-| Intelligence | Answers questions about the open submissions | Answers link to their sources |
+| Intelligence | Answers questions about the submissions on the desk | Code gives it the figures the pages show, and does not show an answer with a figure or source it never saw |
 
 The appetite guide is applied by code, never by a model. The agents suggest. Only an underwriter can quote, decline or refer.
 
@@ -96,6 +96,7 @@ The tests use a stand-in for Gemini, so they need no key.
 | `src/lib/figures.ts`, `src/lib/filters.ts` | Every number on Home, Submissions, Decision records, Policy system, Reports and Intelligence, worked out once |
 | `src/lib/path.ts` | One submission followed through the agents, for Intelligence |
 | `src/lib/copy.ts`, `src/lib/view.ts`, `src/lib/words.ts` | The words people read |
+| `src/lib/agents/desk-facts.ts` | What Intelligence is given before it answers, and the checks an answer has to pass before it is shown |
 | `src/lib/agents/letter.ts` | Checks that the questions to the broker cover every gap and accuse nobody, and sets out the letter |
 | `src/components/`, `src/app/` | The screens |
 | `src/standins/` | Stand-ins for the policy system and hazard service |

@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { FACTS, FACT_KEYS, type Doc, type Fact, type Finding, type Note, type RecordHit } from "../domain";
-import { renderDocs, sprinklerIn, verifyFact } from "../documents";
+import { levelIn, renderDocs, verifyFact } from "../documents";
 import { runAgent, type OnTool } from "../gemini";
 import { recordTools } from "../tools/records";
 import { GUIDELINES, conflictsIn, guideFor, missingFacts } from "../guidelines";
@@ -47,7 +47,7 @@ export async function verificationAgent(state: FileState, broker: string, docs: 
   const r = await runAgent({
     system: VERIFICATION_PROMPT, output: VerificationOutput, tools: search, maxLookups: 1, onTool: log,
     review: (d) => {
-      const seen = { ...state, facts: addOther(state.facts, [...d.other_values, ...d.findings.flatMap((f) => sprinklersIn(f, state.facts, docs))], docs) }, all = d.findings.map((f) => ({ f, ids: real(f.sources, [...state.notes]) })), names = (x: typeof all) => x.map(({ f }) => f.title).join("; ");
+      const seen = { ...state, facts: addOther(state.facts, [...d.other_values, ...sprinklersIn(d.findings, state, docs)], docs) }, all = d.findings.map((f) => ({ f, ids: real(f.sources, [...state.notes]) })), names = (x: typeof all) => x.map(({ f }) => f.title).join("; ");
       const bare = all.filter(({ f, ids }) => !ids.length && !fullSources(f, ids, state).sources.length), wrong = all.filter(({ f, ids }) => noConflict(f, ids, seen));
       return [
         bare.length && `These findings have no source that exists: ${names(bare)}. Give the id, or the document and line such as D1:12, for each. Leave out any that rests on nothing in this file.`,
@@ -57,7 +57,7 @@ export async function verificationAgent(state: FileState, broker: string, docs: 
     user: `${renderDocs(docs)}\n\nBroker: ${broker}\n\n<appetite_guide>\n${GUIDELINES.map((g) => `${g.id} ${g.title}. ${g.text}`).join("\n")}\n</appetite_guide>\n${describe(state)}\n<records>\n${[...records.values()].map((x) => `${x.ref} ${x.kind}: ${x.title}. ${x.body}`).join("\n") || "No matches."}\n</records>\n\nReport your findings.`,
   });
   // The other side of a contradiction joins the facts once code has found it in the document. The rules are then applied again.
-  const facts = addOther(state.facts, [...r.data.other_values, ...r.data.findings.flatMap((f) => sprinklersIn(f, state.facts, docs))], docs), now = { ...state, facts };
+  const facts = addOther(state.facts, [...r.data.other_values, ...sprinklersIn(r.data.findings, state, docs)], docs), now = { ...state, facts };
   const findings: Finding[] = r.data.findings.slice(0, 6).map((f, i) => {
     const ids = real(f.sources, notes), full = fullSources(f, ids, now), guide = guideFor(full.sources, [...records.values()], state.facts, broker);
     return { id: `X${i + 1}`, ...f, ...full, sources: [...new Set([...full.sources, ...guide])], ...(noConflict(f, ids, now) ? { severity: "info" as const } : {}) };
@@ -73,7 +73,7 @@ export function addOther(facts: Fact[], other: { key: Fact["key"]; location: num
     const f = verifyFact(docs, { ...o, location: FACTS[o.key].perLocation ? Math.max(1, o.location) : 0 }), beside = [...facts, ...more].filter((x) => x.key === f.key && x.location === f.location);
     if (FACTS[f.key].type === "text" || !f.verified || beside.some((x) => x.doc === f.doc && (x.norm === f.norm || x.line === f.line))) continue;
     // Sprinklers have to be read from the words themselves, since they decide the most.
-    if (f.key === "sprinklers" && !sprinklerIn(f.quote)) continue;
+    if (f.key === "sprinklers" && levelIn(f.quote) !== f.norm) continue;
     if (f.location && !facts.some((x) => x.location === f.location)) continue;
     more.push(f);
   }
@@ -81,23 +81,26 @@ export function addOther(facts: Fact[], other: { key: Fact["key"]; location: num
 }
 
 /**
- * Sprinklers decide the most, so code does not wait for the agent to spell the other value out.
- * When a finding says the documents disagree about them and cites a line, the level is read from that line.
+ * Sprinklers decide the most, so code does not wait for the agent to call something a contradiction.
+ * It reads the level from every line a finding cites, and from every note, and gives back each one the facts do not have yet.
  */
-export function sprinklersIn(f: { title: string; detail: string; sources: string[] }, facts: Fact[], docs: Doc[]) {
-  const says = `${f.title} ${f.detail}`.toLowerCase();
-  if (!/sprinkler/.test(says) || !/conflict|contradict|disagree|inconsisten|discrepan|differ|mismatch/.test(says)) return [];
-  const places = facts.filter((x) => x.key === "address").map((x) => ({ location: x.location, names: x.value.toLowerCase().split(",").slice(0, 2).map((y) => y.trim()).filter((y) => y.length > 3) }));
-  const named = (t: string) => { const hit = places.filter((p) => p.names.some((n) => t.includes(n))); return new Set(hit.map((p) => p.location)).size === 1 ? hit[0].location : undefined; };
-  const cited = facts.filter((x) => f.sources.includes(x.id) && x.key === "sprinklers").map((x) => x.location), about = /location (\d+)/.exec(says)?.[1];
-  const usual = new Set(cited).size === 1 ? cited[0] : about ? Number(about) : named(says) ?? (new Set(places.map((p) => p.location)).size === 1 ? places[0].location : undefined);
-  return f.sources.flatMap((s) => {
-    const m = /^(D\d+)\s*(?:,?\s*line\s*|[:|]\s*)(\d+)$/i.exec(s.trim()), line = m && docs.find((d) => d.ref === m[1].toUpperCase())?.lines.find((l) => l.n === Number(m[2]));
-    const word = line && /sprinkler/i.test(line.text) ? /\b(partial(?:ly)?|unsprinklered|not sprinklered|no sprinklers?|fully?|100%)\b/i.exec(line.text)?.[0] : undefined, location = line && (named(line.text.toLowerCase()) ?? usual);
-    if (!line || !word || !location) return [];
-    const norm = /partial/i.test(word) ? "partial" : /un|no/i.test(word) ? "none" : "full";
-    return [{ key: "sprinklers" as const, location, doc: m![1].toUpperCase(), line: line.n, quote: word, value: norm, norm }];
+export function sprinklersIn(findings: { title: string; detail: string; sources: string[] }[], state: Pick<FileState, "facts" | "notes">, docs: Doc[]) {
+  const { facts, notes } = state, places = facts.filter((x) => x.key === "address").map((x) => ({ location: x.location, names: x.value.toLowerCase().split(",").slice(0, 2).map((y) => y.trim()).filter((y) => y.length > 3) }));
+  const one = (n: number[]) => (new Set(n).size === 1 ? n[0] : undefined), named = (t: string) => one(places.filter((p) => p.names.some((n) => t.includes(n))).map((p) => p.location));
+  const seen = [...findings, ...notes.map((n) => ({ title: "", detail: "", sources: [n.id] }))].flatMap((f) => {
+    const says = `${f.title} ${f.detail}`.toLowerCase(), about = /location (\d+)/.exec(says)?.[1];
+    const usual = one(facts.filter((x) => f.sources.includes(x.id) && x.location).map((x) => x.location)) ?? (about ? Number(about) : named(says) ?? one(places.map((p) => p.location)));
+    return f.sources.flatMap((s) => {
+      const m = /^(D\d+)\s*(?:,?\s*line\s*|[:|]\s*)(\d+)$/i.exec(s.trim()), at = m ? { doc: m[1].toUpperCase(), line: Number(m[2]) } : [...facts, ...notes].find((x) => x.id === s), lines = at && docs.find((d) => d.ref === at.doc)?.lines, i = lines?.findIndex((l) => l.n === at!.line) ?? -1;
+      if (!lines || i < 0) return [];
+      // A sentence may run over two lines, so the lines beside it are read as well.
+      const near = [lines[i], lines[i + 1], lines[i - 1]].filter(Boolean), group = /sprinkler/i.test(lines[i].text) ? near : near.slice(0, 1);
+      if (!near.some((l) => /sprinkler/i.test(l.text))) return [];
+      const line = group.find((l, k) => (/\bthem\b|not (yet )?(covered|protected)/i.test(l.text) || (k === 0 && /sprinkler/i.test(l.text))) && levelIn(l.text)), norm = line && levelIn(line.text), location = line && (named(line.text.toLowerCase()) ?? usual);
+      return line && norm && location ? [{ key: "sprinklers" as const, location, doc: at!.doc, line: line.n, quote: line.text.trim(), value: norm, norm }] : [];
+    });
   });
+  return seen.filter((x) => !facts.some((f) => f.key === "sprinklers" && f.location === x.location && f.norm === x.norm));
 }
 
 /**

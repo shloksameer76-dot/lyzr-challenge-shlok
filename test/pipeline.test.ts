@@ -124,9 +124,19 @@ test("a rule cannot pass on a fact an agent found disputed, until a person settl
 test("code reads the other sprinkler level from the line a finding cites", async () => {
   const { sprinklersIn, addOther } = await import("../src/lib/agents/verification"), docs = [{ ref: "D2", filename: "s.csv", sha256: "", lines: [{ n: 3, text: "2,Covington,Full" }] }, { ref: "D1", filename: "a.pdf", sha256: "", lines: [{ n: 9, text: "The Covington building is partially sprinklered." }] }];
   const base = { doc: "D2", line: 3, verified: true }, facts = [{ ...base, id: "F1", key: "address" as const, location: 2, value: "12 Mill Road, Covington, KY", norm: "", quote: "Covington" }, { ...base, id: "F2", key: "sprinklers" as const, location: 2, value: "Full", norm: "full", quote: "Full" }];
-  const all = addOther(facts, sprinklersIn({ title: "Sprinklers at Covington", detail: "The schedule and the application contradict each other.", sources: ["F2", "D1:9"] }, facts, docs), docs);
-  assert.deepEqual(guide.conflictsIn(all).map((c) => c.facts.map((f) => f.norm)), [["full", "partial"]]);
-  assert.equal(sprinklersIn({ title: "Sprinklers", detail: "All good.", sources: ["D1:9"] }, facts, docs).length, 0);
+  const at = (title: string, detail: string, sources: string[], notes: any[] = []) => sprinklersIn([{ title, detail, sources }], { facts, notes }, docs), found = (x: any[]) => guide.conflictsIn(addOther(facts, x, docs)).map((c) => c.facts.map((f) => f.norm));
+  assert.deepEqual(found(at("Sprinklers at Covington", "The schedule and the application contradict each other.", ["F2", "D1:9"])), [["full", "partial"]]);
+  assert.deepEqual(found(at("Rack storage", "All good.", ["D1:9"])), [["full", "partial"]], "the words of the finding do not matter"); assert.deepEqual(at("Full", "Sprinklers are full.", ["F2"]), []);
+  assert.deepEqual(found(at("Other", "Nothing.", [], [{ id: "N1", doc: "D1", line: 9, text: "", quote: "", verified: true }])), [["full", "partial"]], "a note counts too");
+});
+test("Alder Creek: a gap in the sprinklers is found from the application, whatever the finding says", async () => {
+  const { sprinklersIn, addOther } = await import("../src/lib/agents/verification"), { readLines, levelIn } = await import("../src/lib/documents"), { needed } = await import("../src/lib/agents/letter"), fs = await import("node:fs"), dir = "samples/to-add/alder-creek-brewing/";
+  const docs = await Promise.all(["2_application.pdf", "3_schedule_of_values.xlsx"].map(async (filename, i) => ({ ref: `D${i + 1}`, filename, sha256: "", lines: await readLines(filename, fs.readFileSync(dir + filename)) }))), row = docs[1].lines.find((l) => /Russell/.test(l.text))!.n;
+  const base = { doc: "D2", line: row, location: 2, verified: true }, facts = [{ ...base, id: "F1", key: "address" as const, value: "415 Russell Street, Covington, KY 41011", norm: "", quote: "415 Russell Street" }, { ...base, id: "F2", key: "sprinklers" as const, value: "Full", norm: "full", quote: "Full" }];
+  const lines = docs[0].lines.filter((l) => /rack storage area|Sprinklers cover/.test(l.text)); assert.ok(lines.length);
+  for (const l of lines) { const all = addOther(facts, sprinklersIn([{ title: "Incomplete protection", detail: "The Covington rack storage area lacks sprinklers, so protection is partial.", sources: [`D1:${l.n}`] }], { facts, notes: [] }, docs), docs);
+    assert.deepEqual(guide.conflictsIn(all).map((c) => c.facts.map((f) => f.norm)), [["full", "partial"]], l.text); assert.match(needed({ facts: all, checks: [] }).map((n) => n.question).join(), /differ on the sprinkler protection.+Full.+Partial/i); }
+  for (const [t, l] of [["The warehouse has no racks and is fully sprinklered.", "full"], ["No sprinklers in the paper store.", "partial"], ["The building is unsprinklered.", "none"], ["It will be fully sprinklered in May.", undefined], ["Not yet fully sprinklered.", "partial"]] as const) assert.equal(levelIn(t), l, t);
 });
 test("a value cannot be stored as something its own quote does not say", async () => {
   const { addOther } = await import("../src/lib/agents/verification"), { verifyFact } = await import("../src/lib/documents"), docs = [{ ref: "D3", filename: "schedule_of_values.xlsx", sha256: "", lines: [{ n: 4, text: "2,Covington,Full" }, { n: 5, text: "Covington is partial" }] }];

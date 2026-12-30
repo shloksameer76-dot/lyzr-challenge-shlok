@@ -24,21 +24,21 @@ const SLOW_MS = 25_000, LAST_MS = 40_000, WRAP_MS = 45_000, AGENT_MS = 90_000;
 export type Tool = { name: string; description: string; input: z.ZodType; run: (input: any) => unknown };
 export const defineTool = <T,>(name: string, description: string, input: z.ZodType<T>, run: (input: T) => unknown): Tool => ({ name, description, input, run });
 export type OnTool = (name: string, input: unknown, result: unknown) => Promise<void>;
-export type AgentCall<T> = { system: string; user: string; output: z.ZodType<T>; tools?: Tool[]; onTool?: OnTool; maxOutput?: number; maxLookups?: number; slowMs?: number; /** Says what is wrong with an answer that has the right form. The agent gets one chance to put it right. */ review?: (data: T) => string | null };
+export type AgentCall<T> = { system: string; user: string; output: z.ZodType<T>; tools?: Tool[]; onTool?: OnTool; maxOutput?: number; maxLookups?: number; slowMs?: number; /** Stops the agent, for example when the person presses Stop. */ signal?: AbortSignal; /** Says what is wrong with an answer that has the right form. The agent gets one chance to put it right. */ review?: (data: T) => string | null };
 export type AgentReply<T> = { data: T; model: string; inputTokens: number; outputTokens: number; apiCalls: number; toolCalls: number };
 
 export type Request = Interactions.InteractionCreateParams.CreateModelInteractionParamsNonStreaming;
 export type Reply = Pick<Interactions.Interaction, "status" | "steps" | "output_text" | "usage"> & { model?: string };
 /** Sends one request. Tests pass their own, so the loop, limits and checks can be tested without a network. */
-export type Send = (request: Request, timeoutMs: number) => Promise<Reply>;
+export type Send = (request: Request, timeoutMs: number, signal?: AbortSignal) => Promise<Reply>;
 
 /** True until there is a Gemini key. Pages show a notice while it is. */
 export const sampleMode = () => !process.env.GEMINI_API_KEY;
 let client: GoogleGenAI | undefined;
-const sendToGemini: Send = async (request, timeout) => {
+const sendToGemini: Send = async (request, timeout, signal) => {
   if (sampleMode()) { await new Promise((r) => setTimeout(r, 500)); return sampleReply(request, true) as unknown as Reply; }
   client ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-  return (await client.interactions.create(request, { timeout, maxRetries: 0 })) as Reply;
+  return (await client.interactions.create(request, { timeout, maxRetries: 0, ...(signal ? { signal } : {}) })) as Reply;
 };
 
 /** Gemini accepts a subset of JSON Schema. Zod adds a few keywords outside it, so they are removed. The Zod schema still checks the reply in full. */
@@ -71,6 +71,8 @@ const waitFor = (e: unknown) => { const said = /retry in ([\d.]+)s/i.exec(String
 /** Waiting a few seconds does not help once a whole day's quota is used. */
 const usedUp = (e: unknown) => statusOf(e) === 429 && /per ?day/i.test(String((e as Error)?.message));
 
+/** Waits for something, but not longer than the signal allows. */
+const until = <T,>(p: Promise<T>, s?: AbortSignal) => s ? new Promise<T>((ok, no) => { if (s.aborted) no(s.reason); else s.addEventListener("abort", () => no(s.reason), { once: true }); p.then(ok, no); }) : p;
 type Deps = { send: Send; slot: typeof takeSlot; pause: (ms: number) => Promise<void> };
 type Total = Omit<AgentReply<unknown>, "data">;
 /**
@@ -86,8 +88,9 @@ export async function runAgent<T>(call: AgentCall<T>, send: Send = sendToGemini,
   for (const round of [1, 2]) for (const [i, model] of models.entries()) {
     if (out.has(model)) continue;
     if (first && Date.now() - t0 > AGENT_MS) throw first;
-    if (round === 2 && i === models.findIndex((m) => !out.has(m))) { await waits.getStore()?.(`Every model is busy. Trying again in ${ROUND_MS / 1000} seconds.`); await pause(ROUND_MS); }
+    if (round === 2 && i === models.findIndex((m) => !out.has(m))) { await waits.getStore()?.(`Every model is busy. Trying again in ${ROUND_MS / 1000} seconds.`); await until(pause(ROUND_MS), call.signal); }
     try { return { data: await converse(call, model, total, round === 1 ? 2 : 1, { send, slot, pause }, { t0, ms: call.slowMs ?? (models.slice(i + 1).some((m) => !out.has(m)) ? SLOW_MS : LAST_MS) }), ...total }; } catch (e) {
+      if (call.signal?.aborted) throw call.signal.reason;
       first ??= e;
       const poor = e instanceof AnswerError, absent = model !== MODEL && statusOf(e) === 404;
       // A bad request or a bad key would be refused by every model.
@@ -120,14 +123,14 @@ async function converse<T>(call: AgentCall<T>, model: string, total: Total, trie
     };
     let reply: Reply | undefined;
     for (let attempt = 0; !reply; attempt++) {
-      await slot(undefined, (ms) => waits.getStore()?.(`Waiting for our limit on requests a minute. Carrying on in about ${Math.ceil(ms / 1000)} seconds.`));
+      await until(slot(undefined, (ms) => waits.getStore()?.(`Waiting for our limit on requests a minute. Carrying on in about ${Math.ceil(ms / 1000)} seconds.`)), call.signal);
       total.apiCalls++;
-      try { reply = await send(request, limit.ms); } catch (e) {
+      try { reply = await until(send(request, limit.ms, call.signal), call.signal); } catch (e) {
         if (!canRetry(e) || attempt + 1 >= tries || usedUp(e) || tooSlow(e)) throw e;
         const ms = waitFor(e);
         if (ms > 10_000) throw e; // another model is quicker than a long wait
         await waits.getStore()?.(`${statusOf(e) === 429 ? "Gemini asked us to slow down" : "Gemini is busy"}. Trying again in ${Math.ceil(ms / 1000)} seconds.`);
-        await pause(ms);
+        await until(pause(ms), call.signal);
       }
     }
     total.model = reply.model ?? model;
@@ -142,7 +145,7 @@ async function converse<T>(call: AgentCall<T>, model: string, total: Total, trie
       for (const c of calls) {
         const tool = call.tools?.find((t) => t.name === c.name), input = tool?.input.safeParse(c.arguments);
         let result: unknown = "Unknown tool or invalid input.";
-        if (tool && input?.success) { result = await tool.run(input.data); total.toolCalls++; await call.onTool?.(c.name, input.data, result); }
+        if (tool && input?.success) { result = await until(Promise.resolve(tool.run(input.data)), call.signal); total.toolCalls++; await call.onTool?.(c.name, input.data, result); }
         history.push({ type: "function_result", name: c.name, call_id: c.id, is_error: !input?.success, result: [{ type: "text", text: JSON.stringify(result) }] });
       }
       if (++lookups >= (call.maxLookups ?? MAX_LOOKUPS) || late()) { closed = true; history.push({ type: "user_input", content: [{ type: "text", text: "You have searched enough. Answer now, from what you have." }] }); }

@@ -62,6 +62,14 @@ export function sprinklerIn(text: string): "full" | "partial" | "none" | undefin
   if (/\b(fully?|100%|throughout)\b/.test(t) && !/\bnot (yet )?(fully?|100%|throughout)/.test(t)) said.add("full");
   return said.size === 1 ? [...said][0] : undefined;
 }
+const AREA = /\b(area|store|room|section|wing|hall|annex|mezzanine|rear|racks?|storage|basement|attic|floor|part|half)\b/, BARE = /\b(no (automatic |fire )?sprinklers?|without (them|sprinklers?)|lack(s|ing)? (them|sprinklers?)|do(es)? not have (them|any|sprinklers?)|not (yet )?(been )?(covered|protected|sprinklered|fitted))\b/;
+/** What a whole line says about sprinklers. A building where one area has none is partly protected, though the line may never use that word. */
+export function levelIn(text: string): "full" | "partial" | "none" | undefined {
+  const t = text.toLowerCase(), bare = BARE.test(t), said = sprinklerIn(text) ?? (!bare && !/\bpart/.test(t) && /\b(fully|100%) (sprinklered|protected)/.test(t) ? "full" : undefined);
+  if ((bare && AREA.test(t)) || /\bnot (yet )?(fully|100%)/.test(t)) return "partial";
+  // What is only planned is not there yet.
+  return said === "full" && /\b(will|due|planned|once|to be|until|if)\b/.test(t) ? undefined : said ?? (bare ? "none" : undefined);
+}
 const digits = (s: string) => s.replace(/[^\d]/g, "");
 /** The agent's quote must really be in the document, and for numbers the quote must contain the number. */
 export function verifyFact(docs: Doc[], f: Omit<Fact, "id" | "verified">): Omit<Fact, "id"> {
