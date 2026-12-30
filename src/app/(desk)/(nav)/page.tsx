@@ -11,7 +11,7 @@ import { INGRID, MAYA, ROB, getDesk, getFigures, time } from "@/lib/desk";
 import type { User } from "@/lib/domain";
 import { total as sum } from "@/lib/figures";
 import { getRecord } from "@/lib/submissions";
-import { DONE, cap, count, list, money, monthDay, needs, suggests, word, type Row } from "@/lib/view";
+import { DONE, cap, count, list, money, monthDay, needs, nextStep, suggests, word, type Row } from "@/lib/view";
 
 export const metadata = { title: "Home" };
 type Card = [label: string, title: string, text: string, href: string];
@@ -21,7 +21,7 @@ const href = (r: Row) => `/submissions/${r.id}`, short = (r: Row) => r.insured.s
 const greeting = () => { const h = Number(new Date().toLocaleString("en-US", { hour: "numeric", hour12: false, timeZone: "America/New_York" })) % 24; return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; };
 
 export default async function Home() {
-  const user = await requireUser(), { subs, rows, now } = await getDesk(), F = await getFigures(), { open, week, late, work, average, held } = F, mine = needs(user, rows), top = mine[0], n = mine.length, first = user.name.split(" ")[0];
+  const user = await requireUser(), { subs, rows, now } = await getDesk(), F = await getFigures(), { open, week, late, work, average, held } = F, mine = needs(user, rows), next = nextStep(user, rows), top = mine[0], n = mine.length, first = user.name.split(" ")[0];
   const key = `seen_${user.id}`, left = Number((await cookies()).get(key)?.value) || Date.now() - 86_400_000;
   const ids = subs.map((s) => s.id);
   const events = await q<Ev>(`select e.submission_id as id, s.insured, e.at, e.actor, e.type, case when e.type = 'decided' then e.payload::jsonb->>'decision' end as decision, case when e.type = 'decided' then e.payload::jsonb->>'reason' end as reason
@@ -52,20 +52,20 @@ export default async function Home() {
   const idea = (r: Row) => <><Ai />Suggested: {suggests(r.act, r.first)}. {r.why}</>;
 
   if (user.role === "assistant") {
-    h = n ? `${word(n)} ${n === 1 ? "needs" : "need"} you.` : open.some((r) => r.reading) ? "The agents are reading." : "You’re up to date."; day = n ? start(top) : open.some((r) => r.reading) ? "Submissions appear here as each one is read." : "Everything is with a broker or an underwriter."; btn = n ? [top.step, `${href(top)}${top.tab === "emails" ? "?tab=emails" : ""}`] : null;
+    h = n ? `${word(n)} ${n === 1 ? "needs" : "need"} you.` : open.some((r) => r.reading) ? "The agents are reading." : "You’re up to date."; day = n ? start(top) : open.some((r) => r.reading) ? "Submissions appear here as each one is read." : "Everything is with a broker or an underwriter."; btn = n ? [top.step, next.path] : null;
     body = mine.map((r) => row(r, r.line, open_(r, r.step)));
     groups = [["Being read", held(MAYA.id).filter((r) => r.reading && r.reading !== "failed").map(line)], ["With brokers", sent], [`With ${ROB.name}`, held(ROB.id).map(line)], [`With ${INGRID.name}`, held(INGRID.id).map(line)], ["Cover starting soon", cover.slice(0, 2)]];
   }
   if (user.role === "underwriter") {
     const by = week.filter((d) => d.decided.by === user.name), lates = mine.filter((r) => r.late);
-    h = n ? `${word(n)} ${n === 1 ? "is" : "are"} ready for you.` : "Nothing is waiting for you."; day = n ? start(top) : "New submissions appear here once Maya has checked them."; btn = n ? ["Review and decide", href(top)] : null;
+    h = n ? `${word(n)} ${n === 1 ? "is" : "are"} ready for you.` : "Nothing is waiting for you."; day = n ? start(top) : "New submissions appear here once Maya has checked them."; btn = n ? ["Review and decide", next.path] : null;
     nums = [[n, "Ready to decide", "/submissions?show=mine"], [money(sum(mine)), "Insured value", "/submissions?show=mine"], [money(sum(lates)), "Waiting over a day", "/submissions?show=minelate", lates.length > 0], [by.length, "You decided this week", "/records?show=bymine"]];
     body = mine.map((r) => row(r, idea(r), open_(r, "Review and decide")));
     groups = [[`With ${MAYA.name}, being prepared`, held(MAYA.id).map(line)], ["With brokers", sent], [`With ${INGRID.name}`, held(INGRID.id).map(line)]];
   }
   if (user.role === "senior") {
     const others = late.filter((r) => r.holder !== user.id);
-    h = n ? `${word(n)} ${n === 1 ? "needs" : "need"} your authority.` : "Nothing needs your authority."; day = <>{n ? start(top) : ""} {word(others.length)} {others.length === 1 ? "other has" : "others have"} waited over a day.</>; btn = n ? ["Review and decide", href(top)] : null;
+    h = n ? `${word(n)} ${n === 1 ? "needs" : "need"} your authority.` : "Nothing needs your authority."; day = <>{n ? start(top) : ""} {word(others.length)} {others.length === 1 ? "other has" : "others have"} waited over a day.</>; btn = n ? ["Review and decide", next.path] : null;
     body = <>{mine.map((r) => row(r, idea(r), open_(r, "Review and decide")))}{!n && <p className="empty">Nothing is waiting for your decision.</p>}
       {others.length > 0 && <><div className="hh rule" style={{ marginTop: 30 }}><h2>Waiting longest</h2><Link className="lk" href="/submissions?show=over">See all {late.length}</Link></div>{[...others].sort((a, b) => b.days - a.days).slice(0, 3).map((r) => row(r, `With ${r.holderName}. ${r.holder === MAYA.id ? r.line : r.why}`, <Remind id={r.id} name={r.holderName} done={r.nudged} key={r.id + r.nudged} />))}</>}</>;
     const person = (u: User): Line => [u.name, count(held(u.id).length, "submission"), `/submissions?show=${u === MAYA ? "maya" : "rob"}`];
@@ -73,7 +73,7 @@ export default async function Home() {
   }
   if (user.role === "compliance") {
     const { against } = F, broken = (await Promise.all(ids.map(async (id) => (await getRecord(id)).check.ok))).filter((ok) => !ok).length, t = top?.decided;
-    h = n ? `${word(n)} ${n === 1 ? "record" : "records"} to read.` : "You’ve read everything."; day = t ? <>Start with {top.insured}. {t.by.split(" ")[0]} {DONE[t.act].toLowerCase()} it{t.differs ? <> when the agents suggested {({ quote: "quoting", decline: "declining", refer: "referring it", ask_broker: "asking the broker first" })[t.suggested]}</> : ""}.</> : "New decisions appear here as they are made."; btn = n ? ["Read the record", `/records/${top.id}`] : null;
+    h = n ? `${word(n)} ${n === 1 ? "record" : "records"} to read.` : "You’ve read everything."; day = t ? <>Start with {top.insured}. {t.by.split(" ")[0]} {DONE[t.act].toLowerCase()} it{t.differs ? <> when the agents suggested {({ quote: "quoting", decline: "declining", refer: "referring it", ask_broker: "asking the broker first" })[t.suggested]}</> : ""}.</> : "New decisions appear here as they are made."; btn = n ? ["Read the record", next.path] : null;
     nums = [[week.length, "Decided this week", "/records?show=week"], [against.length, "Went against the agents", "/records?show=againstweek", against.length > 0], [F.decided.filter((d) => !d.decided.reason).length, "Missing a reason", "/records?show=noreason"], [broken, "Changed after signing", "/records?show=changed", broken > 0]];
     body = mine.map((r) => <div className="it" key={r.id}><div><Link className="nm" href={`/records/${r.id}`}>{r.insured}</Link> <span className="mut" style={{ marginLeft: 6 }}>{money(r.value)}, {DONE[r.decided!.act].toLowerCase()} {r.decided!.on}</span><p><Ai />Suggested: {suggests(r.decided!.suggested)}. {r.decided!.by.split(" ")[0]} wrote: “{r.decided!.reason}”</p></div><Link className="btn" href={`/records/${r.id}`}>Read the record</Link></div>);
     groups = [[`With ${ROB.name}`, held(ROB.id).map(line)], [`With ${INGRID.name}`, held(INGRID.id).map(line)]];

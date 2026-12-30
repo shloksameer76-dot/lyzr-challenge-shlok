@@ -22,21 +22,21 @@ before(async () => {
 after(() => fake.close());
 
 test("who has waited longest is worked out by the desk, and a closed submission is never the answer", async () => {
-  const F = await desk.getFigures(), top = [...F.late].sort((a, b) => b.days - a.days)[0]; assert.equal(top.insured, "Ridgeway Foods");
-  const wrong = say("Wexley Tool and Die has waited longest.", ["TF-2042"]), right = say(`Ridgeway Foods has waited longest, ${top.waited}. It needs more claims history.`, [top.id]), x = await ask("Who has waited longest, and why?", [wrong, right]);
-  assert.match(x.sent[0], new RegExp(`1\\. ${top.id} Ridgeway Foods.+has waited ${top.waited}`), "the agent is given the answer Home shows"); assert.match(x.sent[0], /CLOSED[^\n]*nobody is waiting/);
-  assert.match(x.sent[1], /decided and closed/); assert.match(x.sent[1], /waited longest is Ridgeway Foods/); assert.match(x.a.answer, /^Ridgeway/); assert.deepEqual(x.a.sources.map((s) => s.label), ["Ridgeway Foods"]);
+  const F = await desk.getFigures(), top = [...F.late].sort((a, b) => b.days - a.days)[0]; assert.equal(top.insured, "Delmar Print Works");
+  const wrong = say("Wexley Tool and Die has waited longest.", ["TF-2042"]), right = say(`Delmar Print Works has waited longest, ${top.waited}. The documents disagree about the sprinklers.`, [top.id]), x = await ask("Who has waited longest, and why?", [wrong, right]);
+  assert.match(x.sent[0], new RegExp(`1\\. ${top.id} Delmar Print Works.+has waited ${top.waited}`), "the agent is given the answer Home shows"); assert.match(x.sent[0], /CLOSED[^\n]*nobody is waiting/);
+  assert.match(x.sent[1], /decided and closed/); assert.match(x.sent[1], /waited longest is Delmar Print Works/); assert.match(x.a.answer, /^Delmar/); assert.deepEqual(x.a.sources.map((s) => s.label), ["Delmar Print Works"]);
   const stuck = (await ask("Who has waited longest, and why?", [wrong])).a; assert.equal(stuck.unsure, true); assert.match(stuck.answer, /won’t guess/); assert.deepEqual(stuck.sources, []);
 });
 test("a suggested question is always answered, from the figures when Gemini has no good answer", async () => {
   const { ideasFor, fromFigures } = await import("../src/lib/agents/from-figures"), F = await desk.getFigures(), all = [...ideasFor(F), "Which submissions are over the $20m limit?", ...F.decided.map((r) => `Why was ${r.insured} ${r.decided.act === "quote" ? "quoted" : "declined"}?`), ...F.open.map((r) => `What is ${r.insured} still missing?`)];
   assert.equal(ideasFor(F).length, 3);
   for (const x of all) { const a = fromFigures(x, F); assert.ok(a && a.answer.length > 20 && a.sources.length, x); assert.ok(!/undefined|\.\.|\bD\d\b/.test(a.answer), a.answer); }
-  assert.match(fromFigures("Who has waited longest, and why?", F)!.answer, /^Ridgeway Foods has waited longest: /); assert.match(fromFigures("Which submissions are over the $20m limit?", F)!.answer, /^1 open submission is over the \$20m limit: Orrin/);
+  assert.match(fromFigures("Who has waited longest, and why?", F)!.answer, /^Delmar Print Works has waited longest: /); assert.match(fromFigures("Which submissions are over the $20m limit?", F)!.answer, /^1 open submission is over the \$20m limit: Orrin/);
   assert.equal(fromFigures("Why was the roof replaced?", F), undefined); assert.equal(fromFigures("How many are open?", F), undefined);
   fake.ask = () => say("Wexley Tool and Die has waited longest.", ["TF-2042"]);
-  const bad = await ai.answerTo("Who has waited longest, and why?", { user: maya }); assert.equal(bad.model, "figures"); assert.match(bad.instead!, /didn’t match/); assert.match(bad.answer, /^Ridgeway/);
-  fake.ask = () => say(`Ridgeway Foods has waited longest, ${F.late.find((r) => r.insured === "Ridgeway Foods")!.waited}.`, ["DESK"]);
+  const bad = await ai.answerTo("Who has waited longest, and why?", { user: maya }); assert.equal(bad.model, "figures"); assert.match(bad.instead!, /didn’t match/); assert.match(bad.answer, /^Delmar/);
+  fake.ask = () => say(`Delmar Print Works has waited longest, ${F.late.find((r) => r.insured === "Delmar Print Works")!.waited}.`, ["DESK"]);
   assert.notEqual((await ai.answerTo("Who has waited longest, and why?", { user: maya })).model, "figures", "a good answer from Gemini is the one shown");
 });
 test("a premium in a loss run is never given as ours", async () => {

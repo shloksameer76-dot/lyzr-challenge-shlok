@@ -13,7 +13,7 @@ export default async function Start() {
   if (await currentUser()) redirect("/");
   // On a public link each visitor’s desk is set out when they choose who to be, so a passing robot leaves nothing behind.
   if (!ownDesks()) await getDesk();
-  return <div className="screen" style={{ gridTemplateRows: "minmax(0,1fr)" }}><main className="st"><div><div className="brand"><Mark />CaseReady</div><h1>Every submission, read and checked before you open it.</h1><p className="lead">Agents read what the broker sent, compare the documents, check Tarnfield’s appetite guide and draft the email for anything missing. A person makes every decision.</p><h2 style={{ marginBottom: 12 }}>Who are you today?</h2>
+  return <div className="screen" style={{ gridTemplateRows: "minmax(0,1fr)" }}><main className="st"><div><div className="brand"><Mark />CaseReady</div><h1>Every submission, read and checked before you open it.</h1><p className="lead">Agents read what the broker sent, compare the documents, check Tarnfield’s appetite guide and draft the email for anything missing. A person makes every decision.</p><h2>Who are you today?</h2><p className="mut" style={{ margin: "2px 0 14px" }}>New here? Start with Maya, where every submission arrives. You can change person at any time from the bar on top.</p>
     <DeskPicker password={needsPassword()} />
     <div className="how">{HOW.map(([a, b]) => <div key={a}><b>{a}</b><span className="mut sm">{b}</span></div>)}</div><p className="mut sm" style={{ marginTop: 28 }}>Tarnfield is fictional, and so is every business, broker and document here.</p></div></main></div>;
 }

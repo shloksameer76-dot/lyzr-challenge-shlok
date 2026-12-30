@@ -42,6 +42,12 @@ test("the finished sample is a whole record, comes first for Samuel, and every p
   assert.deepEqual([F.open.length, F.week.length, F.policy.sent.map((x) => x.r.id), F.policy.waiting.length, F.policy.short.length], [7, 6, [first.id], 0, 5]);
   assert.ok(F.against.some((r) => r.id === first.id)); assert.ok(first.firstAnswer! < 1, "the email to the broker is the first answer");
 });
+test("Home and the strip name the same next step, and each person has their own", async () => {
+  const { rows } = await (await import("../src/lib/desk")).getDesk(), { needs, nextStep } = await import("../src/lib/view"), steps = USERS.map((u) => nextStep(u, rows));
+  USERS.forEach((u, i) => { assert.equal(steps[i].who, u.id); assert.ok(steps[i].path.includes(needs(u, rows)[0].id) && steps[i].text.includes(needs(u, rows)[0].insured)); });
+  assert.equal(steps[0].text, "Ask Priya about Delmar Print Works"); assert.equal(new Set(steps.map((x) => x.path)).size, 4);
+  const only = rows.filter((r) => r.holder === "u3"); assert.deepEqual(nextStep(maya, only), { who: "u3", path: "/", text: "Carry on as Ingrid, with 1 to decide" }); assert.equal(nextStep(maya, []).text, "Nothing is waiting for anyone");
+});
 test("a file that opened from a saved run goes all the way to a sent decision", async () => {
   const id = (await subs.listSubmissions()).find((s) => s.insured.startsWith("Delmar"))!.id, version = async () => (await subs.getRun(id))!.version;
   await subs.askBroker(id, maya, "Two details", "Please confirm the year built and the sprinklers in Akron."); await subs.addSampleReply(id, maya);
