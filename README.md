@@ -38,7 +38,7 @@ Drop the four files in `samples/to-add/alder-creek-brewing/` onto Home. When the
 | Reports | Speed, outcomes, reasons, brokers and workload. Every figure opens the submissions behind it |
 | Appetite guide | The rules that code applies, written for this sample |
 
-The bar on top of every screen finds a business or broker in the browser, without the model. A question goes to the Intelligence agent, and its answer opens on the right with sources. Press `/` to reach it.
+The bar on top of every screen finds a business or broker in the browser, without the model. A question goes to the Intelligence agent, and its answer opens in a new tab with sources, follow-ups and your earlier questions. Press `/` to reach it.
 
 ## The agents
 

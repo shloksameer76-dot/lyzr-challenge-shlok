@@ -3,7 +3,6 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { createAction, remindAction, sampleReplyAction, startOverAction } from "@/app/actions";
-import { AskPanel } from "./ask";
 import { Ic } from "./icons";
 
 type Say = { text: string; action?: [label: string, run: () => void] };
@@ -67,9 +66,15 @@ export function Desk({ who, next, active, replies, brokers }: { who: string; nex
   }, [waiting, from, router]);
   return <>
     <Add brokers={brokers} />
-    <AskPanel />
     <div id="toast" aria-live="polite">{msg && <div className="toast" role="status">{msg.text}{msg.action && <button onClick={() => { setMsg(null); msg.action![1](); }}>{msg.action[0]}</button>}</div>}</div>
   </>;
+}
+
+/** Has the agents read a file again now, with Gemini. What people corrected is kept. */
+export function ReadLive({ id, read }: { id: string; read?: () => Promise<unknown> }) {
+  const router = useRouter(), [busy, setBusy] = useState(false);
+  const go = async () => { setBusy(true); if (read) await read(); else { setTimeout(() => router.refresh(), 600); const bad = await startRead(id, true); router.refresh(); if (bad) say(bad); } setBusy(false); };
+  return <button className="btn" disabled={busy} onClick={() => void go()}>{busy ? "Reading now" : "Read it again live"}</button>;
 }
 
 /* Adding a submission */

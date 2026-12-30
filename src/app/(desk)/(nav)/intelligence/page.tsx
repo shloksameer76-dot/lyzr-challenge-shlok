@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AskBar } from "@/components/ask";
+import { ReadLive } from "@/components/desk";
 import { Ai, Ic } from "@/components/icons";
 import { Follow, PathView } from "@/components/path-view";
 import { requireUser } from "@/lib/auth";
@@ -36,7 +37,7 @@ export default async function Intelligence({ searchParams }: { searchParams: Pro
   ];
   return <main className="pg intel" id="main"><div className="in"><h1>Intelligence</h1><p className="mut">Five agents prepare each submission. A person makes every quote, decline and refer decision.</p>
     <AskBar ideas={ideasFor(F)} />
-    <section><div className="hh"><h2>{!row ? "How a submission is prepared" : row.reading === "running" ? `Preparing ${row.insured === "Name not read yet" ? "a new submission" : row.insured}` : row.reading === "failed" ? `${row.insured}: the agents stopped` : row.reading ? `How ${row.insured} will be prepared` : `How ${row.insured} was prepared`}</h2>{id && <Follow id={id} options={pickable.map((r) => [r.id, `${r.insured}${r.reading === "running" ? ", being read now" : r.reading === "failed" ? ", stopped" : r.decided ? ", decided" : ""}`])} />}</div>
+    <section><div className="hh"><h2>{!row ? "How a submission is prepared" : row.reading === "running" ? `Preparing ${row.insured === "Name not read yet" ? "a new submission" : row.insured}` : row.reading === "failed" ? `${row.insured}: the agents stopped` : row.reading ? `How ${row.insured} will be prepared` : `How ${row.insured} was prepared`}</h2><span className="act">{id && row && s && !row.decided && s.run_status === "done" && !sampleMode() && MAY_PREPARE.includes(user.role) && <ReadLive key={id} id={id} />}{id && <Follow id={id} options={pickable.map((r) => [r.id, `${r.insured}${r.reading === "running" ? ", being read now" : r.reading === "failed" ? ", stopped" : r.decided ? ", decided" : ""}`])} />}</span></div>
       {row && s ? <><p className="mut meta">{[...new Set([row.kind, row.broker]), ...(read ? [read.secs !== null ? `${KIND[read.kind]}, ${time(read.secs)}` : "Written sample results, not a Gemini read"] : [])].join(". ")}{running && running.id !== id && <>. <Link className="src" href={`/intelligence?id=${running.id}`} scroll={false}>{running.insured || "A new submission"} is being read now</Link></>}</p>
         <PathView key={s.id} id={s.id} steps={steps} start={start} retry={MAY_PREPARE.includes(user.role)} /></> : <p className="empty">Nothing has arrived yet. Add a submission, and follow it here as the agents read it.</p>}</section>
     <section><div className="hh"><h2>What the five agents have done</h2><span className="mut sm">{count(W.done.length, "submission")} read{W.average !== null ? `, about ${time(W.average)} each` : ""}</span></div>

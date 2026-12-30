@@ -12,7 +12,7 @@ import { AnswerError, defineTool, runAgent, waits } from "../gemini";
 import { DayError, usedUpToday } from "../limits";
 import { totalInsuredValue } from "../guidelines";
 import { inPlaces } from "../schedule";
-import { getDocs, getRecord, getRun } from "../submissions";
+import { deskNow, getDocs, getRecord, getRun } from "../submissions";
 import { recordTools } from "../tools/records";
 import { deskFacts, lossRun, ourRecords, queue, unfounded, type Seen } from "./desk-facts";
 import { fromFigures } from "./from-figures";
@@ -117,8 +117,25 @@ export async function intelligenceAgent(question: string, { user, current, befor
     return { answer: bad ? UNSURE : r.data.answer, sources: bad ? [] : known(r.data.sources, r.data.answer), model: r.model, secs: (Date.now() - t0) / 1000, ...(bad ? { unsure: true } : {}) };
   } finally { clearTimeout(timer); }
 }
-export async function logQuestion(user: string, question: string, a: Answer | null) {
-  await q("insert into questions (asked_by, question, answer, visitor) values ($1,$2,$3,$4)", [user, question, a && !a.unsure ? JSON.stringify(a) : null, await visitor()]);
+/** What the page showed under a question: an answer, or why there was none. */
+export type Shown = { a?: Answer; error?: string };
+/** Keeps a question with what was shown. Only an answer the agent gave itself counts as answered. */
+export async function logQuestion(user: string, question: string, shown: Shown, chat?: string, about?: string) {
+  const a = shown.a;
+  await q("insert into questions (asked_by, question, answer, visitor, chat, desk, about, shown) values ($1,$2,$3,$4,$5,$6,$7,$8)", [user, question, a && !a.unsure && !a.instead ? JSON.stringify(a) : null, await visitor(), chat ?? null, await deskNow(), about ?? null, JSON.stringify(shown)]);
 }
 /** How many questions this agent was asked, and how many it answered. */
 export async function questionsSoFar() { return (await q<{ asked: number; answered: number }>("select count(*)::int as asked, count(answer)::int as answered from questions where $1::text is null or visitor = $1", [await visitor()]))[0]; }
+
+export type Past = { chat: string; question: string; at: string; more: number };
+const OURS = "asked_by = $1 and desk = $2 and ($3::text is null or visitor = $3) and chat is not null";
+/** This person's earlier pages of questions on this desk, the newest first. */
+export async function pastChats(user: string): Promise<Past[]> {
+  const rows = await q<{ chat: string; question: string; at: Date; n: number }>(`select chat, (array_agg(question order by at))[1] as question, max(at) as at, count(*)::int as n from questions where ${OURS} group by chat order by max(at) desc limit 12`, [user, await deskNow(), await visitor()]);
+  return rows.map((r) => ({ chat: r.chat, question: r.question, at: new Date(r.at).toISOString(), more: r.n - 1 }));
+}
+/** One page of questions, as it was shown. Empty when it is new, or belongs to someone else. */
+export async function openChat(user: string, chat: string): Promise<{ turns: (Shown & { q: string })[]; about?: string }> {
+  const rows = await q<{ question: string; shown: Shown | null; about: string | null }>(`select question, shown, about from questions where ${OURS} and chat = $4 order by at`, [user, await deskNow(), await visitor(), chat]);
+  return { turns: rows.map((r) => ({ q: r.question, ...(r.shown ?? { error: "No answer was kept." }) })), about: rows.at(-1)?.about ?? undefined };
+}

@@ -1,5 +1,5 @@
 "use client";
-/** Search or ask. Names are found here, in the browser. Only a question goes to the Intelligence agent, and its answer opens on the right. */
+/** Search or ask. Names are found here, in the browser. Only a question goes to the Intelligence agent, and its answer opens in a new tab. */
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { asksSomething } from "@/lib/format";
@@ -31,6 +31,6 @@ export function Bar({ rows }: { rows: Found[] }) {
     {show && <div className="found" id="bar-list" role="listbox" aria-label="Results">
       {hits.map((h, i) => row(i, <><b>{h.name}</b><span className="mut ell">{h.broker}</span><span className="mut">{h.state}</span></>))}
       {!hits.length && <p className="mut sm">No business or broker matches.</p>}
-      {may ? row(hits.length, <><span className="ell"><Ai />Ask the agents: “{text}”</span><span className="mut">Opens on the right</span></>) : null}</div>}
+      {may ? row(hits.length, <><span className="ell"><Ai />Ask the agents: “{text}”</span><span className="mut">Opens in a new tab</span></>) : null}</div>}
   </form>;
 }

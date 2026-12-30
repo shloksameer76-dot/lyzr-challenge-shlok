@@ -31,6 +31,8 @@ export async function POST(req: Request) {
     return Response.json({});
   } catch (e) {
     if (e instanceof QuotaError || e instanceof LimitError) {
+      // Nothing was started, so the read that is there stays as it is.
+      if (reread === true && (await getRun(id))?.status === "done") return Response.json({ error: `${e.message} The read on this file is unchanged.`, limit: true }, { status: 429 });
       const kept = await savedFor(id);
       if (kept) { await applySaved(id, by); if (setup) await stageSample(id); return Response.json({ note: `${e.message} This uses the saved run of the same files from ${longDate(kept.readAt.slice(0, 10))}.` }); }
       await couldNotStart(id, e.message);

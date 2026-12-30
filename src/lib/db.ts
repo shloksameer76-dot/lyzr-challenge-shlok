@@ -52,6 +52,12 @@ select setval('submission_numbers', greatest((select last_value from submission_
 create table if not exists uses (at timestamptz not null default now(), kind text not null, visitor text not null, origin text not null);
 create index if not exists uses_at on uses (at);
 alter table questions add column if not exists visitor text;
+-- Questions asked on one page belong together, so the page can be opened again.
+alter table questions add column if not exists chat text;
+alter table questions add column if not exists desk int;
+alter table questions add column if not exists about text;
+alter table questions add column if not exists shown jsonb;
+create index if not exists questions_chat on questions (chat);
 create or replace function events_are_append_only() returns trigger as $$ begin raise exception 'The record can be added to but not changed'; end $$ language plpgsql;
 drop trigger if exists events_locked on events;
 create trigger events_locked before update or delete or truncate on events for each statement execute function events_are_append_only();

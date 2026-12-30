@@ -76,3 +76,10 @@ test("without the agents a person can still go on after a correction, but not pa
   const k = (await find("Ridgeway")).id; await subs.addReply(k, maya, "Here are the loss runs you asked for.", []);
   await assert.rejects(pipe.goOn(k, actor), /have not read all/); await db.q("delete from uses");
 }));
+test("questions are kept on the page they were asked on, for the person who asked them", async () => {
+  const ai = await import("../src/lib/agents/intelligence"), chat = "0b9f6c1e-6f0e-4a57-9d0a-0f1f5b1c2d3e", a = { answer: "Ridgeway Foods.", sources: [], model: "m", secs: 1 };
+  await as(BEN, async () => { await ai.logQuestion(maya.name, "Who has waited longest?", { a }, chat, "TF-1"); await ai.logQuestion(maya.name, "And why?", { error: "You stopped this one." }, chat, "TF-1"); });
+  const mine = await as(BEN, () => ai.openChat(maya.name, chat)); assert.deepEqual(mine.turns.map((t) => [t.q, t.a?.answer ?? t.error]), [["Who has waited longest?", "Ridgeway Foods."], ["And why?", "You stopped this one."]]); assert.equal(mine.about, "TF-1");
+  const [past] = await as(BEN, () => ai.pastChats(maya.name)); assert.deepEqual([past.chat, past.question, past.more], [chat, "Who has waited longest?", 1]);
+  assert.equal((await as(ANA, () => ai.openChat(maya.name, chat))).turns.length, 0, "another visitor cannot open it"); assert.equal((await as(BEN, () => ai.openChat("Rob Castellan", chat))).turns.length, 0);
+});

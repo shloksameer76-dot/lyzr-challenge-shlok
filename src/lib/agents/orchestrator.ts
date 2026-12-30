@@ -31,7 +31,7 @@ const agent = (n: AgentName): Actor => ({ name: `${n[0].toUpperCase()}${n.slice(
  * A server on Vercel is stopped after five minutes, whatever it is doing. So no agent is started once this read has taken HAND_OVER_MS:
  * it returns "more", and the page asks for the rest. If a server goes away without a word, its read goes quiet, and the next page to look carries it on.
  */
-export const HAND_OVER_MS = 120_000, BEAT_MS = 10_000;
+export const HAND_OVER_MS = Number(process.env.HAND_OVER_MS ?? 120_000), BEAT_MS = 10_000;
 export async function runPipeline(submissionId: string, by: Actor, reread: boolean, handOver = HAND_OVER_MS): Promise<"done" | "more"> {
   const t0 = Date.now(), me = randomUUID();
   const run = await tx(async (t) => {

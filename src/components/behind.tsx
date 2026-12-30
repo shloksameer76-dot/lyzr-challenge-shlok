@@ -2,7 +2,7 @@
 /** Every figure on Reports opens the submissions it was counted from. */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Panel } from "./ask";
+import { Panel } from "./panel";
 
 export type Line = { id: string; href: string; name: string; text: string; end?: string; hot?: boolean };
 export type Set_ = { title: string; sum: string; lines: Line[] };

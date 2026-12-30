@@ -44,7 +44,7 @@ export type LastDecision = { at: string; by: string; decision: Decision; recomme
 export type ListRow = Submission & { run_status: string | null; run_stage: string | null; run_error: string | null; stale: boolean | null; result: RunResult | null; docs: number; run_started: Date | null; run_finished: Date | null; /** Its server went away, and nothing has carried it on yet. */ run_quiet: boolean; run_resumed: number | null;
   replied_at: string | null; nudged: boolean; read_by_compliance: boolean; last_decision: LastDecision | null };
 /** The samples can be set out again. Each time is a new desk, because nothing on an old record is ever removed. */
-async function deskNow(): Promise<number> {
+export async function deskNow(): Promise<number> {
   const v = await visitor();
   return (v === null ? await q<{ n: number }>("select coalesce(max(desk), 1) as n from submissions") : await q<{ n: number }>("select coalesce(max(n), 0) as n from desks where visitor = $1 and ready", [v]))[0].n;
 }
