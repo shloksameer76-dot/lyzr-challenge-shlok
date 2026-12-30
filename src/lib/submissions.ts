@@ -134,12 +134,14 @@ async function seedEarlier(desk: number) {
 }
 export const EARLIER_SAMPLE = "earlier";
 
-/** The same documents need not be read twice. A read by Gemini on an earlier desk is carried over, the rules run again, and the record says so. */
+/**
+ * The same documents need not be read twice. A saved run from the repository comes first, so starting over always gives the newest one.
+ * Files without one take the read Gemini made on an earlier desk. The rules run again, and the record says where the read came from.
+ */
 async function carryOver(id: string, sample: string, desk: number) {
-  if (!sampleMode() && (await reuse(id, sample, desk))) return stageSample(id);
-  // The first time, a saved run from the repository fills the desk, if there is one for these files.
   const { applySaved, savedFor } = await import("./agents/orchestrator");
-  if (await savedFor(id)) { await applySaved(id, SYSTEM); await stageSample(id); }
+  if (await savedFor(id)) await applySaved(id, SYSTEM); else if (sampleMode() || !(await reuse(id, sample, desk))) return;
+  await stageSample(id);
 }
 async function reuse(id: string, sample: string, desk: number): Promise<boolean> {
   const [old] = await q<{ id: string; finished_at: Date; result: RunResult }>("select s.id, r.finished_at, r.result from runs r join submissions s on s.id = r.submission_id where s.sample = $1 and s.desk < $2 and r.version = 1 and r.status = 'done' order by s.desk desc limit 1", [sample, desk]);

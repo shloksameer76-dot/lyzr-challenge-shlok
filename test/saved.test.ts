@@ -49,3 +49,14 @@ test("a saved run fits only the exact same documents", async () => {
   assert.equal((await subs.getRecord(id)).events.at(-1)!.type, "saved_run_used");
   assert.ok((await db.q("select 1 from runs where submission_id = $1", [id])).length === 1);
 });
+test("starting over takes the newest saved run, not an older read on the desk before", async () => {
+  const kessler = async () => (await subs.listSubmissions()).find((s) => s.insured.startsWith("Kessler"))!, old = await kessler(), docs = await prints(old.id), was = saved.findSaved(docs)!;
+  // A read made here by Gemini, and after it a newer saved run in the repository.
+  await pipe.runPipeline(old.id, actor, true); assert.equal((await kessler()).result!.saved, undefined);
+  saved.writeSaved({ ...was, readAt: "2026-12-31T09:00:00.000Z", result: { ...was.result, recommendation: { ...was.result.recommendation!, headline: "From the newest saved run" } } });
+  await db.q("update prompts set first_used = now() - interval '1 minute'"); await subs.startOver();
+  const now = await kessler(); assert.notEqual(now.id, old.id); assert.equal(now.result!.recommendation!.headline, "From the newest saved run"); assert.equal(now.result!.saved!.readAt, "2026-12-31T09:00:00.000Z");
+  // Without a saved run, the read from the desk before is still used, so nothing is read twice.
+  fs.rmSync(dir, { recursive: true, force: true }); await db.q("update prompts set first_used = now() - interval '1 minute'"); await subs.startOver();
+  assert.equal((await kessler()).run_status, "done");
+});
