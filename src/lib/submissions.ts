@@ -1,0 +1,267 @@
+/** Everything that reads or changes a submission. Each change writes to the record in the same transaction. */
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { q, tx, type Q } from "./db";
+import { ACTION_LABEL, FACTS, MAY_DECIDE, MAY_PREPARE, USERS, isClosed, type Decision, type Doc, type Fact, type FactKey, type RunResult, type Status, type User } from "./domain";
+import { MAX_FILE_BYTES, cleanNorm, readLines, sha256 } from "./documents";
+import { GUIDELINE_VERSION, allowedActions, applyGuidelines, bestFact, factsFor, lossSummary, totalInsuredValue } from "./guidelines";
+import { SYSTEM, append, asActor, verifyChain, type Actor, type EventRow } from "./record";
+
+export type Submission = {
+  id: string; insured: string; subject: string; broker: string; contact: string; email: string; body: string; received_at: Date; status: Status;
+  owner_id: string | null; effective_date: string | null; first_response_at: Date | null; entry_ref: string | null; sample: string | null; next_event: number;
+};
+export type Run = { id: string; submission_id: string; version: number; status: "running" | "done" | "failed"; stage: string | null; started_at: Date; finished_at: Date | null; stale: boolean; result: RunResult; error: string | null };
+export type DocRow = Doc & { id: string; added_at: Date; added_by: string };
+export type Upload = { filename: string; bytes: Buffer };
+
+/** A mistake the person can fix. Its message is shown to them as written. */
+export class UserError extends Error {}
+const RUN_TIMEOUT = "interval '6 minutes'";
+
+/* Reading */
+
+export async function getSubmission(id: string) { return (await q<Submission>("select * from submissions where id = $1", [id]))[0]; }
+export async function getDocs(id: string) { return q<DocRow>("select id, ref, filename, sha256, lines, added_at, added_by from documents where submission_id = $1 order by added_at, ref", [id]); }
+export async function getRun(id: string): Promise<Run | undefined> {
+  const [r] = await q<Run & { expired: boolean }>(`select *, (status = 'running' and started_at < now() - ${RUN_TIMEOUT}) as expired from runs where submission_id = $1 order by version desc limit 1`, [id]);
+  return r?.expired ? { ...r, status: "failed", error: "Reading stopped before it finished." } : r;
+}
+/** The last finished read before this one, to show what changed. */
+export async function getEarlierResult(id: string, version: number) { return (await q<{ result: RunResult }>("select result from runs where submission_id = $1 and version < $2 and status = 'done' order by version desc limit 1", [id, version]))[0]?.result; }
+export type ListRow = Submission & { run_status: string | null; run_stage: string | null; run_error: string | null; stale: boolean | null; result: RunResult | null; docs: number };
+export async function listSubmissions(): Promise<ListRow[]> {
+  await ready(); // the page and its layout load side by side, so either may be first
+  return q<ListRow>(`select s.*, case when r.status = 'running' and r.started_at < now() - ${RUN_TIMEOUT} then 'failed' else r.status end as run_status, r.stage as run_stage, r.error as run_error, r.stale, r.result,
+    (select count(*)::int from documents d where d.submission_id = s.id and d.ref <> 'D0') as docs
+    from submissions s left join lateral (select * from runs where submission_id = s.id order by version desc limit 1) r on true order by s.received_at`);
+}
+export async function getRecord(id: string) {
+  const s = await getSubmission(id);
+  const events = await q<EventRow>("select * from events where submission_id = $1 order by idx", [id]);
+  return { events, check: verifyChain(events, (s?.next_event ?? 1) - 1) };
+}
+
+/* Arriving */
+
+async function addDocs(t: Q, submissionId: string, files: (Upload & { lines: Doc["lines"] })[], actor: Actor) {
+  const [{ n }] = await t<{ n: number }>("select count(*)::int as n from documents where submission_id = $1", [submissionId]);
+  const added: { ref: string; filename: string; sha256: string }[] = [];
+  for (const [i, f] of files.entries()) {
+    const d = { ref: `D${n + i}`, filename: f.filename, sha256: sha256(f.bytes) };
+    await t("insert into documents (id, submission_id, ref, filename, sha256, bytes, lines, added_by) values ($1,$2,$3,$4,$5,$6,$7,$8)", [randomUUID(), submissionId, d.ref, d.filename, d.sha256, f.bytes, JSON.stringify(f.lines), actor.name]);
+    added.push(d);
+  }
+  return added;
+}
+export async function parseUploads(files: Upload[]) {
+  if (files.length > 12) throw new UserError("Add up to 12 files at a time.");
+  return Promise.all(files.map(async (f) => {
+    if (f.bytes.length > MAX_FILE_BYTES) throw new UserError(`${f.filename} is larger than 4 MB.`);
+    try { return { ...f, lines: await readLines(f.filename, f.bytes) }; } catch (e) { throw new UserError(e instanceof Error && e.message.startsWith(f.filename) ? e.message : `${f.filename} could not be opened. Check that it is not damaged or password protected.`); }
+  }));
+}
+export type NewSubmission = { insured: string; subject: string; broker: string; contact: string; email: string; body: string };
+export async function createSubmission(n: NewSubmission, uploads: Upload[], actor: Actor, opts: { receivedAt?: Date; sample?: string } = {}) {
+  const note: Upload = { filename: "Broker's email", bytes: Buffer.from(`Subject: ${n.subject}\n${n.body}`) };
+  const files = [{ ...note, lines: await readLines("email.txt", note.bytes) }, ...(await parseUploads(uploads))];
+  return tx(async (t) => {
+    const [{ next }] = await t<{ next: number }>("select coalesce(max(substring(id from 4)::int), 2040) + 1 as next from submissions");
+    const id = `TF-${next}`;
+    await t("insert into submissions (id, insured, subject, broker, contact, email, body, received_at, sample) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)", [id, n.insured, n.subject, n.broker, n.contact, n.email, n.body, opts.receivedAt ?? new Date(), opts.sample ?? null]);
+    const added = await addDocs(t, id, files, actor);
+    await append(t, id, actor, "received", `Submission received from ${n.broker} with ${uploads.length} ${uploads.length === 1 ? "document" : "documents"}`, { ...n, documents: added });
+    return id;
+  });
+}
+
+const SAMPLES = path.join(process.cwd(), "samples");
+type SampleMeta = NewSubmission & { slug: string; receivedDaysAgo: number; files: string[]; reply?: { body: string; files: string[] } };
+export const sampleMeta = (slug: string): SampleMeta => JSON.parse(fs.readFileSync(path.join(SAMPLES, path.basename(slug), "email.json"), "utf8"));
+const sampleFiles = (slug: string, files: string[], sub = "") => files.map((f) => ({ filename: f, bytes: fs.readFileSync(path.join(SAMPLES, path.basename(slug), sub, path.basename(f))) }));
+
+/**
+ * Moves some samples along once they have been read, so that every desk has work on it from the start.
+ * It goes through the same functions as a person would, and the record says it was set up with the samples.
+ */
+const STAGED: Record<string, "underwriter" | "senior"> = { "tolland-furniture": "underwriter", "lakefront-self-storage": "underwriter", "benning-hotels": "underwriter", "orrin-cold-storage": "senior" };
+export async function stageSample(id: string) {
+  const s = await getSubmission(id), to = s?.sample ? STAGED[s.sample] : undefined;
+  if (!s || !to || s.status !== "review") return;
+  const by = (n: string) => USERS.find((u) => u.id === n)!;
+  await tx((t) => append(t, id, SYSTEM, "sample_setup", "Moved along as part of setting up the sample desk"));
+  await passToUnderwriter(id, by("u1"));
+  const run = await getRun(id);
+  if (to === "senior" && run) await decide(id, by("u2"), "refer", "Good operator and light claims, but the values are over my limit and I want your view on the ammonia and the panels.", run.version);
+}
+
+let seeded: Promise<void> | undefined;
+/** Puts the sample inbox in place the first time the product is opened. */
+export function ready() {
+  return (seeded ??= (async () => {
+    const [{ n }] = await q<{ n: number }>("select count(*)::int as n from submissions");
+    if (n > 0) return;
+    const claimed = await tx(async (t) => { await t("select pg_advisory_xact_lock(727003)"); return (await t("insert into prompts (hash, stage, body) values ('seeded', 'setup', '') on conflict do nothing returning hash")).length > 0; });
+    if (!claimed) return;
+    const metas = fs.readdirSync(SAMPLES).filter((d) => !d.startsWith(".")).map(sampleMeta).sort((a, b) => b.receivedDaysAgo - a.receivedDaysAgo);
+    for (const m of metas) await createSubmission(m, sampleFiles(m.slug, m.files), SYSTEM, { receivedAt: new Date(Date.now() - m.receivedDaysAgo * 86_400_000), sample: m.slug });
+  })().catch((e) => { seeded = undefined; throw e; }));
+}
+
+/* Acting. Every function checks the role and the state again, whatever the screen allowed. */
+
+async function lock(t: Q, id: string) {
+  const [s] = await t<Submission>("select * from submissions where id = $1 for update", [id]);
+  if (!s) throw new UserError("This submission no longer exists.");
+  const [r] = await t<Run>("select * from runs where submission_id = $1 order by version desc limit 1", [id]);
+  return { s, r };
+}
+const open = (s: Submission) => { if (isClosed(s.status)) throw new UserError("This submission has been decided. It can no longer be changed."); };
+const canPrepare = (u: User) => { if (!MAY_PREPARE.includes(u.role)) throw new UserError("Your role can view submissions but not change them."); };
+const settled = (r: Run | undefined): Run => {
+  if (!r || r.status !== "done" || !r.result.recommendation) throw new UserError("The first read has not finished. Try again when it has.");
+  if (r.stale) throw new UserError("Details have changed since the recommendation. Update it first.");
+  return r;
+};
+
+/** A person corrects or adds a detail. The rules run again at once. The recommendation is marked out of date. */
+export async function setFact(id: string, user: User, key: FactKey, location: number, value: string, reason: string) {
+  canPrepare(user);
+  const def = FACTS[key];
+  if (!def) throw new UserError("Unknown detail.");
+  const v = value.trim(), why = reason.trim();
+  if (!v || v.length > 300) throw new UserError("Enter a value.");
+  if (why.length < 5 || why.length > 500) throw new UserError("Say where this came from, for example a call with the broker.");
+  const norm = cleanNorm(key, v);
+  if (def.type !== "text" && !norm) throw new UserError({ number: "Enter a number.", money: "Enter an amount in dollars.", date: "Enter a date as YYYY-MM-DD.", yesno: "Enter yes or no.", sprinkler: "Enter full, partial or none.", zone: "Enter a flood zone, such as X or AE." }[def.type as Exclude<typeof def.type, "text">]);
+  await tx(async (t) => {
+    const { s, r } = await lock(t, id);
+    open(s);
+    if (!r || r.status !== "done") throw new UserError("The first read has not finished. Try again when it has.");
+    const loc = def.perLocation ? Math.max(1, Math.trunc(location) || 1) : 0;
+    const before = bestFact(r.result.facts, key, loc);
+    const fact: Fact = { id: "", key, location: loc, value: v, norm: norm || v, doc: "", line: 0, quote: "", verified: true, enteredBy: { name: user.name, at: new Date().toISOString(), reason: why, previous: before?.value } };
+    // What the documents say stays in the file. The person's entry takes precedence over it.
+    const kept = r.result.facts.filter((f) => !(f.enteredBy && f.key === key && f.location === loc));
+    const n = Math.max(0, ...kept.filter((f) => f.id.startsWith("P")).map((f) => Number(f.id.slice(1)))) + 1;
+    const facts = [...kept, { ...fact, id: `P${n}` }];
+    const result: RunResult = { ...r.result, facts, checks: applyGuidelines({ ...r.result, facts, today: new Date() }), guidelineVersion: GUIDELINE_VERSION };
+    await t("update runs set result = $2, stale = true where id = $1", [r.id, JSON.stringify(result)]);
+    if (key === "effective_date") await t("update submissions set effective_date = $2 where id = $1", [id, norm]);
+    await append(t, id, asActor(user), "detail_changed", `${before ? "Changed" : "Added"} ${def.label.toLowerCase()}${loc ? ` for location ${loc}` : ""}: ${v}`, { key, location: loc, before: before?.value ?? null, after: v, reason: why, checks: result.checks });
+  });
+}
+
+/** The details an assistant used to key by hand. */
+export function policyEntryFields(result: RunResult) {
+  const v = (k: FactKey) => bestFact(result.facts, k)?.value ?? "";
+  const tiv = totalInsuredValue(result.facts), ls = lossSummary(result.losses, result.premiums);
+  const locs = [...new Set(result.facts.filter((f) => f.location > 0).map((f) => f.location))].sort((a, b) => a - b);
+  return {
+    Insured: v("insured_name"), Business: v("business_description"), "Cover requested": v("coverage_requested"), "Start date": bestFact(result.facts, "effective_date")?.norm ?? "",
+    "Insured value": tiv.used.length ? `$${tiv.total.toLocaleString("en-US")}` : "", Locations: String(locs.length || ""),
+    "Year built": locs.map((l) => factsFor(result.facts, "year_built", l)[0]?.value ?? "missing").join(", "),
+    Claims: ls.years ? `${result.losses.length} in ${ls.years} years, $${ls.incurred.toLocaleString("en-US")}` : "",
+  };
+}
+
+/** The assistant confirms the details. They are entered in the policy system and the file goes to an underwriter. */
+export async function passToUnderwriter(id: string, user: User) {
+  canPrepare(user);
+  await tx(async (t) => {
+    const { s, r } = await lock(t, id);
+    open(s);
+    const run = settled(r);
+    if (s.status !== "review" && s.status !== "broker") throw new UserError("This submission is already with an underwriter.");
+    const fields = policyEntryFields(run.result);
+    const ref = s.entry_ref ?? `PS-${id.slice(3)}`;
+    await t("insert into policy_entries (ref, submission_id, entered_by, fields) values ($1,$2,$3,$4) on conflict (ref) do update set fields = excluded.fields, entered_by = excluded.entered_by, entered_at = now()", [ref, id, user.name, JSON.stringify(fields)]);
+    await t("update submissions set status = 'underwriter', entry_ref = $2 where id = $1", [id, ref]);
+    await append(t, id, asActor(user), "passed_on", `Checked the details, entered them in the policy system as ${ref} and passed the file to an underwriter`, { ref, fields, version: run.version });
+  });
+}
+
+export async function askBroker(id: string, user: User, subject: string, body: string) {
+  canPrepare(user);
+  const m = { subject: subject.trim(), body: body.trim() };
+  if (!m.subject || m.body.length < 20) throw new UserError("Write a subject and a message before sending.");
+  if (m.subject.length > 200 || m.body.length > 6000) throw new UserError("The message is too long.");
+  await tx(async (t) => {
+    const { s, r } = await lock(t, id);
+    open(s);
+    if (!r || r.status === "running") throw new UserError("The first read has not finished. Try again when it has.");
+    await t("update submissions set status = 'broker', first_response_at = coalesce(first_response_at, now()) where id = $1", [id]);
+    const draft = r.result.recommendation?.broker_email;
+    await append(t, id, asActor(user), "broker_asked", `Asked ${s.contact} at ${s.broker} for more information`, { to: s.email, ...m, edited: !draft || draft.body.trim() !== m.body || draft.subject.trim() !== m.subject, delivery: "stand-in, no email left the product" });
+  });
+}
+
+/** New evidence. Returns once stored. The caller starts a new read. */
+export async function addReply(id: string, user: User, body: string, uploads: Upload[]) {
+  canPrepare(user);
+  if (!body.trim() && !uploads.length) throw new UserError("Paste the reply or add a file.");
+  const files = await parseUploads(uploads);
+  if (body.trim()) { const bytes = Buffer.from(body.trim()); files.unshift({ filename: "Broker's reply", bytes, lines: await readLines("reply.txt", bytes) }); }
+  await tx(async (t) => {
+    const { s, r } = await lock(t, id);
+    open(s);
+    if (r?.status === "running" && Date.now() - new Date(r.started_at).getTime() < 360_000) throw new UserError("The agents are still reading. Add the reply when they finish.");
+    const added = await addDocs(t, id, files, asActor(user));
+    await t("update submissions set status = 'review' where id = $1", [id]);
+    if (r) await t("update runs set stale = true where id = $1", [r.id]);
+    await append(t, id, asActor(user), "reply_added", `Added ${files.length} new ${files.length === 1 ? "document" : "documents"} from ${s.broker}`, { documents: added });
+  });
+}
+export async function addSampleReply(id: string, user: User) {
+  const s = await getSubmission(id), m = s?.sample ? sampleMeta(s.sample) : undefined;
+  if (!m?.reply) throw new UserError("There is no sample reply for this submission.");
+  await addReply(id, user, m.reply.body, sampleFiles(m.slug, m.reply.files, "reply"));
+}
+
+/** Why this person cannot choose this decision right now. Undefined when they can. */
+export function whyNot(d: Decision, user: User, s: Pick<Submission, "status">, result: RunResult): string | undefined {
+  if (!MAY_DECIDE[user.role].includes(d)) return d === "refer" ? "You have the highest authority." : "Your role cannot decide.";
+  if (s.status === "referred" && user.role !== "senior") return "This is with the Chief Underwriting Officer.";
+  if (d === "quote" && user.role !== "senior" && !allowedActions(result.checks).includes("quote")) {
+    const over = result.checks.filter((c) => c.result !== "pass").map((c) => c.title.toLowerCase());
+    return `Above your authority because of ${[...new Set(over)].join(", ")}. You can refer it.`;
+  }
+}
+
+export async function decide(id: string, user: User, d: Decision, reason: string, version: number) {
+  const why = reason.trim();
+  if (!["quote", "decline", "refer"].includes(d)) throw new UserError("Choose quote, decline or refer.");
+  if (why.length < 15) throw new UserError("Give your reason in a sentence. It goes on the record.");
+  if (why.length > 2000) throw new UserError("Keep the reason under 2,000 characters.");
+  await tx(async (t) => {
+    const { s, r } = await lock(t, id);
+    open(s);
+    const run = settled(r);
+    if (run.version !== version) throw new UserError("New information arrived while you were reading. Check it, then decide.");
+    if (s.status !== "underwriter" && s.status !== "referred") throw new UserError("An assistant still needs to check this file.");
+    const blocked = whyNot(d, user, s, run.result);
+    if (blocked) throw new UserError(blocked);
+    const rec = run.result.recommendation!;
+    const status: Status = d === "quote" ? "quoted" : d === "decline" ? "declined" : "referred";
+    await t("update submissions set status = $2, first_response_at = case when $3 then coalesce(first_response_at, now()) else first_response_at end where id = $1", [id, status, d !== "refer"]);
+    if (s.entry_ref) await t("update policy_entries set decision = $2, decided_by = $3, decided_at = now() where ref = $1", [s.entry_ref, d, user.name]);
+    const docs = await t<{ ref: string; filename: string; sha256: string }>("select ref, filename, sha256 from documents where submission_id = $1 order by added_at, ref", [id]);
+    // The decision carries a full copy of what the person had in front of them.
+    await append(t, id, asActor(user), "decided", `${{ quote: "Approved to quote", decline: "Declined", refer: "Referred to the Chief Underwriting Officer" }[d]}`, {
+      decision: d, reason: why, recommended: rec.action, differs: rec.action !== d, seen: { version: run.version, guidelineVersion: run.result.guidelineVersion, documents: docs, result: run.result },
+    });
+  });
+}
+
+export async function takeFile(id: string, user: User) {
+  canPrepare(user);
+  await tx(async (t) => {
+    const { s } = await lock(t, id);
+    open(s);
+    if (s.owner_id === user.id) return;
+    await t("update submissions set owner_id = $2 where id = $1", [id, user.id]);
+    await append(t, id, asActor(user), "taken", "Took the file");
+  });
+}
+export { ACTION_LABEL };

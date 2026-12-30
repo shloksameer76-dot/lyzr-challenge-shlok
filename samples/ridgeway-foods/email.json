@@ -1,0 +1,18 @@
+{
+  "slug": "ridgeway-foods",
+  "insured": "Ridgeway Foods",
+  "subject": "New submission: Ridgeway Foods",
+  "broker": "Carrow Partners",
+  "contact": "Dana Osei",
+  "email": "dana.osei@carrowpartners.example",
+  "receivedDaysAgo": 2.6,
+  "body": "Hi,\n\nRidgeway Foods, a sauce and soup maker. Full pack attached. They are keen to have this settled before their renewal on January 15.\n\nDana",
+  "files": [
+    "application.pdf",
+    "statement_of_values.csv",
+    "loss_run.csv",
+    "food_safety_certificate.pdf",
+    "site_description.pdf",
+    "company_history.pdf"
+  ]
+}

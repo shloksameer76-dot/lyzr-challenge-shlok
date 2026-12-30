@@ -1,0 +1,15 @@
+{
+  "slug": "lakefront-self-storage",
+  "insured": "Lakefront Self Storage",
+  "subject": "Submission: Lakefront Self Storage",
+  "broker": "Westmere Insurance",
+  "contact": "Alicia Moreno",
+  "email": "alicia.moreno@westmereinsurance.example",
+  "receivedDaysAgo": 1.7,
+  "body": "Hi there,\n\nPlease see Lakefront Self Storage. Very low hazard, no employees on site overnight.\n\nAlicia",
+  "files": [
+    "application.pdf",
+    "statement_of_values.csv",
+    "loss_run.csv"
+  ]
+}

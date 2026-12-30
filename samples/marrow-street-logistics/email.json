@@ -1,0 +1,21 @@
+{
+  "slug": "marrow-street-logistics",
+  "insured": "Marrow Street Logistics",
+  "subject": "Quote request, two warehouses",
+  "broker": "Pike and Lowe",
+  "contact": "Gareth Pike",
+  "email": "gareth@pikeandlowe.example",
+  "receivedDaysAgo": 0.9,
+  "body": "Hello,\n\nLooking for a property quote on two warehouses for Marrow Street Logistics. Values attached. Need it for February 15. Let me know what else you need.\n\nGareth",
+  "files": [
+    "quote_request.pdf",
+    "statement_of_values.csv"
+  ],
+  "reply": {
+    "body": "Hello,\n\nSorry for the gaps. Loss run attached, and the building details are in the letter. No cancellations.\n\nGareth",
+    "files": [
+      "building_details_letter.pdf",
+      "loss_run.csv"
+    ]
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "slug": "orrin-cold-storage",
+  "insured": "Orrin Cold Storage",
+  "subject": "New submission: Orrin Cold Storage",
+  "broker": "Halden Brokerage",
+  "contact": "Priya Raman",
+  "email": "priya.raman@haldenbrokerage.example",
+  "receivedDaysAgo": 0.4,
+  "body": "Good morning,\n\nAttached is Orrin Cold Storage, a refrigerated warehouse operator with two buildings. Incumbent is asking for a large increase. We are speaking with three markets and the client wants terms this week.\n\nPriya",
+  "files": [
+    "application.pdf",
+    "statement_of_values.csv",
+    "loss_run.csv"
+  ]
+}

@@ -1,0 +1,4 @@
+Location,Address,Occupancy,Construction,Year built,Area sq ft,Roof year,Sprinklers,Building value,Contents value,Business income value
+1,"640 Webster Street, Dayton, OH 45404",Printing plant,Masonry non-combustible,1997,42000,2015,Full,3300000,2900000,1000000
+2,"1515 Lagrange Street, Toledo, OH 43608",Printing plant,Masonry non-combustible,2004,36000,2016,Full,2800000,2400000,900000
+3,"88 Cuyahoga Street, Akron, OH 44310",Printing plant,Masonry non-combustible,,31000,2011,Partial,2400000,2000000,700000

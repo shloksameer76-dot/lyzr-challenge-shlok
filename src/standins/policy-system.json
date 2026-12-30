@@ -1,0 +1,34 @@
+{
+  "policies": [
+    { "ref": "P-20417", "insured": "Ridgeway Food Processing LLC", "address": "840 Orchard Park Drive, Reading, PA 19605", "line": "Property and general liability", "period": "2022-06-01 to 2023-03-14", "status": "Cancelled by Tarnfield for non-payment of premium", "note": "Two instalments missed. Balance of $11,240 written off." },
+    { "ref": "P-18873", "insured": "Harbor Freight Forwarding Co", "address": "1400 Harbor Freight Way, Toledo, OH 43605", "line": "Property", "period": "2024-01-01 to 2027-01-01", "status": "In force", "note": "Neighbouring site. Freight office, no storage." },
+    { "ref": "P-22051", "insured": "Station Square Retail LP", "address": "20 Station Square, York, PA 17401", "line": "Property", "period": "2026-03-01 to 2027-03-01", "status": "In force", "note": "Shops next to the station." }
+  ],
+  "submissions": [
+    { "ref": "S-7741", "insured": "Kessler Machine Works Inc", "address": "418 Foundry Road, Dayton, OH 45404", "broker": "Halden Brokerage", "received": "2026-12-17", "status": "Open. Indication of terms sent to Halden Brokerage on 2026-12-21", "note": "Halden Brokerage hold a signed broker of record letter dated 2026-12-15." },
+    { "ref": "S-6120", "insured": "Tolland Furniture Co", "address": "61 Sawmill Road, Tolland, CT 06084", "broker": "Pike and Lowe", "received": "2024-01-09", "status": "Closed. Quoted, not taken up. Lost on price", "note": "No adverse features noted." }
+  ],
+  "brokers": [
+    { "ref": "B-101", "name": "Halden Brokerage", "status": "Active", "agreement": "Signed 2019-04-02" },
+    { "ref": "B-114", "name": "Pike and Lowe", "status": "Active", "agreement": "Signed 2021-09-15" },
+    { "ref": "B-120", "name": "Carrow Partners", "status": "Active", "agreement": "Signed 2018-01-22" },
+    { "ref": "B-133", "name": "Westmere Insurance", "status": "Active", "agreement": "Signed 2023-07-10" },
+    { "ref": "B-139", "name": "Orchard Risk", "status": "Active", "agreement": "Signed 2020-11-05" }
+  ],
+  "hazards": [
+    { "ref": "H-01", "address": "418 Foundry Road, Dayton, OH 45404", "flood_zone": "X", "fire_protection_class": 3 },
+    { "ref": "H-02", "address": "2200 Harbor Freight Way, Toledo, OH 43605", "flood_zone": "X", "fire_protection_class": 3 },
+    { "ref": "H-03", "address": "2260 Harbor Freight Way, Toledo, OH 43605", "flood_zone": "X", "fire_protection_class": 3 },
+    { "ref": "H-04", "address": "77 Marrow Street, Columbus, OH 43215", "flood_zone": "X", "fire_protection_class": 2 },
+    { "ref": "H-05", "address": "1190 Alder Avenue, Columbus, OH 43219", "flood_zone": "X", "fire_protection_class": 2 },
+    { "ref": "H-06", "address": "640 Webster Street, Dayton, OH 45404", "flood_zone": "X", "fire_protection_class": 3 },
+    { "ref": "H-13", "address": "1515 Lagrange Street, Toledo, OH 43608", "flood_zone": "X", "fire_protection_class": 3 },
+    { "ref": "H-14", "address": "88 Cuyahoga Street, Akron, OH 44310", "flood_zone": "X", "fire_protection_class": 3 },
+    { "ref": "H-07", "address": "61 Sawmill Road, Tolland, CT 06084", "flood_zone": "X", "fire_protection_class": 5 },
+    { "ref": "H-08", "address": "12 Shoreline Drive, Sandusky, OH 44870", "flood_zone": "AE", "fire_protection_class": 4 },
+    { "ref": "H-09", "address": "300 Mill Street, Lancaster, PA 17603", "flood_zone": "X", "fire_protection_class": 3 },
+    { "ref": "H-10", "address": "18 Station Square, York, PA 17401", "flood_zone": "X", "fire_protection_class": 3 },
+    { "ref": "H-11", "address": "2 Garrison Road, Carlisle, PA 17013", "flood_zone": "X", "fire_protection_class": 4 },
+    { "ref": "H-12", "address": "840 Orchard Park Drive, Reading, PA 19605", "flood_zone": "X", "fire_protection_class": 3 }
+  ]
+}

@@ -1,0 +1,157 @@
+/**
+ * Tarnfield's appetite guide (a stand-in written for this product) and the code that applies them.
+ * Anything with a number or a limit is decided here, in code, and never by a model.
+ */
+import { FACTS, FACT_KEYS, type Check, type Fact, type FactKey, type Loss, type Premium, type RecordHit } from "./domain";
+import { hazardFor } from "../standins/policy-system";
+
+export const GUIDELINE_VERSION = "2026.3";
+export const LIMITS = { underwriterTiv: 20_000_000, sprinklerArea: 25_000, roofAge: 20, lossRatio: 0.6, lossYears: 5, lossRunDays: 90, ammoniaLb: 10_000 };
+
+export const GUIDELINES: { id: string; title: string; text: string }[] = [
+  { id: "G-01", title: "Information needed to quote", text: "A quote needs the legal name, operations, start date, cancellation history, a dated loss run and, for every building, its address, construction, year built, area, roof year, sprinkler protection and values." },
+  { id: "G-02", title: "Underwriter authority", text: "An underwriter may quote up to $20,000,000 total insured value. Above that the submission is referred to the Chief Underwriting Officer." },
+  { id: "G-03", title: "Sprinkler protection", text: "Buildings over 25,000 sq ft used for storage, processing or manufacturing need full sprinkler protection. Partial or no protection is referred." },
+  { id: "G-04", title: "Roof age", text: "A roof older than 20 years is referred for a roof survey." },
+  { id: "G-05", title: "Flood", text: "Buildings in flood zones beginning with A or V are outside appetite and are declined. The hazard service prevails over the zone given by the broker." },
+  { id: "G-06", title: "Loss ratio", text: "A five year loss ratio above 60% is referred." },
+  { id: "G-07", title: "Loss history", text: "Loss runs must cover five years and be valued within 90 days. A shorter history is missing information." },
+  { id: "G-08", title: "Ammonia refrigeration", text: "An ammonia charge above 10,000 lb is referred for an engineering review." },
+  { id: "G-09", title: "Combustible insulated panels", text: "Expanded polystyrene or polyurethane core panels are referred." },
+  { id: "G-10", title: "Cancellation history", text: "Any cancellation or non-renewal in the last five years is referred." },
+  { id: "G-11", title: "Woodworking", text: "Woodworking needs dust collection, and any spray finishing needs an enclosed booth. If either is absent, refer." },
+  { id: "G-12", title: "Conflicting information", text: "Where documents disagree on a fact, the difference is resolved with the broker before a quote. An independent survey is preferred to a broker statement." },
+  { id: "G-13", title: "Same business from two brokers", text: "If the business is already open with another broker, no terms are released until a broker of record letter settles who represents the client." },
+  { id: "G-14", title: "Undisclosed history", text: "If our own records contradict a statement in the application, refer and tell the compliance lead. Do not accuse the broker. Ask for an explanation." },
+  { id: "G-15", title: "Liability loss pattern", text: "Three or more similar liability claims in five years suggest a premises problem. Refer, and ask what has been done to correct it." },
+];
+
+const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
+const num = (f?: Fact) => (f && f.norm !== "" && Number.isFinite(Number(f.norm)) ? Number(f.norm) : undefined);
+
+/** Whole-business facts sit at location 0. Everything else sits at 1, 2, 3... */
+export function locationsOf(facts: Fact[]): number[] {
+  const s = new Set(facts.filter((f) => f.location > 0).map((f) => f.location));
+  return s.size ? [...s].sort((a, b) => a - b) : [1];
+}
+export const factsFor = (facts: Fact[], key: FactKey, location = 0) => facts.filter((f) => f.key === key && f.location === location && f.value.trim() !== "");
+/** The fact to rely on: one a person entered, otherwise the first one the documents support. */
+export const bestFact = (facts: Fact[], key: FactKey, location = 0) => {
+  const all = factsFor(facts, key, location);
+  return all.find((f) => f.enteredBy) ?? all.find((f) => f.verified) ?? all[0];
+};
+const comparable = (key: FactKey) => FACTS[key].type !== "text";
+
+export function conflictsIn(facts: Fact[]) {
+  const out: { key: FactKey; location: number; facts: Fact[] }[] = [];
+  for (const key of FACT_KEYS) {
+    if (!comparable(key)) continue;
+    for (const loc of FACTS[key].perLocation ? locationsOf(facts) : [0]) {
+      const all = factsFor(facts, key, loc).filter((f) => f.norm);
+      if (all.some((f) => f.enteredBy)) continue; // a person has settled it
+      if (new Set(all.map((f) => f.norm)).size > 1) out.push({ key, location: loc, facts: all });
+    }
+  }
+  return out;
+}
+
+export function missingFacts(facts: Fact[]) {
+  const out: { key: FactKey; location: number }[] = [];
+  for (const key of FACT_KEYS) {
+    const d = FACTS[key];
+    if (!d.required) continue;
+    for (const loc of d.perLocation ? locationsOf(facts) : [0]) if (!factsFor(facts, key, loc).length) out.push({ key, location: loc });
+  }
+  return out;
+}
+
+export function totalInsuredValue(facts: Fact[]) {
+  const keys: FactKey[] = ["building_value", "contents_value", "bi_value"];
+  const used = locationsOf(facts).flatMap((l) => keys.map((k) => bestFact(facts, k, l))).filter((f): f is Fact => num(f) !== undefined);
+  return { total: used.reduce((s, f) => s + num(f)!, 0), used };
+}
+
+export function lossSummary(losses: Loss[], premiums: Premium[]) {
+  const incurred = losses.reduce((s, l) => s + l.incurred, 0);
+  const premium = premiums.reduce((s, p) => s + p.amount, 0);
+  return { incurred, premium, ratio: premium > 0 ? incurred / premium : undefined, years: new Set(premiums.map((p) => p.period.trim())).size };
+}
+
+export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums: Premium[]; today: Date }): Check[] {
+  const { facts, losses, premiums, today } = input;
+  const locs = locationsOf(facts);
+  const checks: Check[] = [];
+  const add = (id: string, result: Check["result"], detail: string, sources: (Fact | Loss | Premium | string | undefined)[] = []) =>
+    checks.push({ id, title: GUIDELINES.find((g) => g.id === id)!.title, result, detail, sources: sources.filter(Boolean).map((s) => (typeof s === "string" ? s : s!.id)) });
+  const at = (l: number) => (locs.length > 1 ? ` at location ${l}` : "");
+
+  const missing = missingFacts(facts);
+  add("G-01", missing.length ? "missing" : "pass", missing.length ? `Missing: ${missing.map((m) => FACTS[m.key].label.toLowerCase() + (m.location ? at(m.location) : "")).join(", ")}.` : "Everything needed to quote is present.");
+
+  const tiv = totalInsuredValue(facts);
+  if (tiv.used.length) add("G-02", tiv.total > LIMITS.underwriterTiv ? "refer" : "pass", `Total insured value is ${money(tiv.total)}. The underwriter limit is ${money(LIMITS.underwriterTiv)}.`, tiv.used);
+
+  const occupancy = bestFact(facts, "occupancy");
+  const needsSprinklers = /storage|warehouse|manufactur|process|print|wood|machine|plant/i.test(occupancy?.value ?? "");
+  for (const l of locs) {
+    const s = factsFor(facts, "sprinklers", l), settled = s.find((f) => f.enteredBy), area = bestFact(facts, "area_sqft", l);
+    const levels = (settled ? [settled] : s).map((f) => f.norm).filter(Boolean);
+    if (!levels.length || num(area) === undefined) continue;
+    const worst = levels.includes("none") ? "none" : levels.includes("partial") ? "partial" : "full";
+    const applies = needsSprinklers && num(area)! > LIMITS.sprinklerArea;
+    add("G-03", applies && worst !== "full" ? "refer" : "pass", `${num(area)!.toLocaleString("en-US")} sq ft with ${worst === "none" ? "no" : worst} sprinkler protection${at(l)}.${applies ? "" : " Full protection is not required for this size or use."}`, [area, ...(settled ? [settled] : s)]);
+  }
+  for (const l of locs) {
+    const roof = bestFact(facts, "roof_year", l);
+    if (num(roof) === undefined) continue;
+    const age = today.getUTCFullYear() - num(roof)!;
+    add("G-04", age > LIMITS.roofAge ? "refer" : "pass", `Roof is ${age} years old${at(l)}.`, [roof]);
+  }
+  for (const l of locs) {
+    const address = bestFact(facts, "address", l), said = bestFact(facts, "flood_zone", l);
+    const hz = address ? hazardFor(address.value) : undefined;
+    const zone = hz?.flood_zone ?? said?.norm;
+    if (!zone) { if (address) add("G-05", "missing", `No flood zone found for ${address.value}.`, [address]); continue; }
+    const differs = hz && said?.norm && hz.flood_zone !== said.norm;
+    add("G-05", /^[AV]/i.test(zone) ? "decline" : "pass", `Flood zone ${zone}${at(l)}${hz ? " from the hazard service" : " as given by the broker"}.${differs ? ` The submission says ${said!.norm}.` : ""}`, [address, said, hz?.ref]);
+  }
+
+  const ls = lossSummary(losses, premiums);
+  if (ls.ratio !== undefined) add("G-06", ls.ratio > LIMITS.lossRatio ? "refer" : "pass", `${money(ls.incurred)} of losses against ${money(ls.premium)} of premium over ${ls.years} years is ${Math.round(ls.ratio * 100)}%.`, [...losses, ...premiums]);
+  const valued = bestFact(facts, "loss_run_valued");
+  if (valued?.norm) {
+    const days = Math.round((today.getTime() - Date.parse(valued.norm)) / 86_400_000);
+    const short = ls.years < LIMITS.lossYears, old = days > LIMITS.lossRunDays;
+    add("G-07", short || old ? "missing" : "pass", `Loss run covers ${ls.years} of ${LIMITS.lossYears} years and was valued ${days} days ago.`, [valued, ...premiums]);
+  } else add("G-07", "missing", "No dated loss run was supplied.");
+
+  const nh3 = bestFact(facts, "ammonia_lb");
+  if (num(nh3) !== undefined) add("G-08", num(nh3)! > LIMITS.ammoniaLb ? "refer" : "pass", `Ammonia charge is ${num(nh3)!.toLocaleString("en-US")} lb.`, [nh3]);
+  const panels = bestFact(facts, "insulated_panels");
+  if (panels?.norm) add("G-09", panels.norm === "yes" ? "refer" : "pass", panels.norm === "yes" ? "Combustible insulated panels are present." : "No combustible insulated panels.", [panels]);
+  const cancelled = bestFact(facts, "prior_cancellation");
+  if (cancelled?.norm) add("G-10", cancelled.norm === "yes" ? "refer" : "pass", cancelled.norm === "yes" ? "The application declares a cancellation or non-renewal." : "The application declares none. See findings for what our own records say.", [cancelled]);
+  if (/wood|furniture/i.test(occupancy?.value ?? "")) {
+    const dust = bestFact(facts, "dust_collection"), booth = bestFact(facts, "spray_booth");
+    const ok = dust?.norm === "yes" && booth?.norm !== "no";
+    add("G-11", ok ? "pass" : "refer", ok ? "Dust collection is in place and no unenclosed spraying is described." : "Dust collection or an enclosed spray booth is not confirmed.", [occupancy, dust, booth]);
+  }
+  const conflicts = conflictsIn(facts);
+  if (conflicts.length) add("G-12", "conflict", conflicts.map((c) => `${FACTS[c.key].label}${c.location ? at(c.location) : ""}: ${c.facts.map((f) => `${f.doc} says ${f.norm}`).join(", ")}.`).join(" "), conflicts.flatMap((c) => c.facts));
+  else add("G-12", "pass", "The documents agree with each other on every fact that can be compared.");
+  return checks;
+}
+
+/** What the checks still allow. The recommendation can be more cautious than this, never less. */
+export function allowedActions(checks: Check[]): ("quote" | "refer" | "decline" | "ask_broker")[] {
+  const has = (r: Check["result"]) => checks.some((c) => c.result === r);
+  if (has("decline")) return ["decline", "refer", "ask_broker"];
+  if (has("missing") || has("conflict")) return ["ask_broker", "refer", "decline"];
+  if (has("refer")) return ["refer", "decline", "ask_broker"];
+  return ["quote", "refer", "decline", "ask_broker"];
+}
+
+export const guidelineHit = (id: string): RecordHit | undefined => {
+  const g = GUIDELINES.find((x) => x.id === id);
+  return g && { ref: g.id, kind: "guideline", title: g.title, body: g.text };
+};

@@ -1,0 +1,14 @@
+{
+  "slug": "kessler-machine-shop",
+  "insured": "Kessler Machine Shop",
+  "subject": "Kessler Machine Shop, please quote",
+  "broker": "Orchard Risk",
+  "contact": "Tom Aldous",
+  "email": "tom.aldous@orchardrisk.example",
+  "receivedDaysAgo": 0.2,
+  "body": "Hi team,\n\nPlease quote property and general liability for Kessler, a second generation machine shop. Clean record. They would like to move on February 1.\n\nTom",
+  "files": [
+    "application.pdf",
+    "loss_run.csv"
+  ]
+}

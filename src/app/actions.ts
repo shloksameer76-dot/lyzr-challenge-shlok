@@ -1,0 +1,46 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { requireUser, signIn, signOut } from "@/lib/auth";
+import type { Decision, FactKey, User } from "@/lib/domain";
+import * as subs from "@/lib/submissions";
+import { asActor } from "@/lib/record";
+import { MAY_PREPARE } from "@/lib/domain";
+
+export type Result = { error?: string; id?: string };
+async function act(fn: (u: User) => Promise<string | void>): Promise<Result> {
+  const u = await requireUser();
+  try { const id = await fn(u); revalidatePath("/", "layout"); return id ? { id } : {}; }
+  catch (e) { if (e instanceof subs.UserError) return { error: e.message }; console.error(e); return { error: "Something went wrong and nothing was changed. Try again." }; }
+}
+const text = (f: FormData, k: string) => String(f.get(k) ?? "");
+async function uploads(f: FormData) {
+  const files = f.getAll("files").filter((x): x is File => x instanceof File && x.size > 0);
+  return Promise.all(files.map(async (x) => ({ filename: x.name.replace(/[^\w .()&'-]/g, "_").slice(0, 120), bytes: Buffer.from(await x.arrayBuffer()) })));
+}
+
+export async function signInAction(_: Result, f: FormData): Promise<Result> {
+  const error = await signIn(text(f, "to") === "new" ? "u1" : text(f, "user"), text(f, "password"));
+  if (error) return { error };
+  redirect(text(f, "to") === "new" ? "/submissions/new" : "/");
+}
+export async function signOutAction() { await signOut(); redirect("/sign-in"); }
+
+export async function setFactAction(id: string, key: FactKey, location: number, value: string, reason: string) { return act((u) => subs.setFact(id, u, key, location, value, reason)); }
+export async function passOnAction(id: string) { return act((u) => subs.passToUnderwriter(id, u)); }
+export async function askBrokerAction(id: string, subject: string, body: string) { return act((u) => subs.askBroker(id, u, subject, body)); }
+export async function decideAction(id: string, d: Decision, reason: string, version: number) { return act((u) => subs.decide(id, u, d, reason, version)); }
+export async function takeAction(id: string) { return act((u) => subs.takeFile(id, u)); }
+export async function sampleReplyAction(id: string) { return act((u) => subs.addSampleReply(id, u)); }
+export async function replyAction(id: string, f: FormData) { return act(async (u) => subs.addReply(id, u, text(f, "body"), await uploads(f))); }
+export async function createAction(f: FormData) {
+  return act(async (u) => {
+    if (!MAY_PREPARE.includes(u.role)) throw new subs.UserError("Your role can view submissions but not add them.");
+    const n = { insured: text(f, "insured").trim(), subject: text(f, "subject").trim(), broker: text(f, "broker").trim(), contact: text(f, "contact").trim(), email: text(f, "email").trim(), body: text(f, "body").trim() };
+    if (!n.insured || !n.broker || !n.contact) throw new subs.UserError("Enter the business, the broker and a contact.");
+    if (Object.values(n).some((v) => v.length > 8000)) throw new subs.UserError("The message is too long.");
+    const files = await uploads(f);
+    if (!files.length) throw new subs.UserError("Add at least one document.");
+    return subs.createSubmission({ ...n, subject: n.subject || `New submission: ${n.insured}` }, files, asActor(u));
+  });
+}

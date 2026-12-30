@@ -1,0 +1,22 @@
+{
+  "slug": "delmar-print-works",
+  "insured": "Delmar Print Works",
+  "subject": "New submission: Delmar Print Works",
+  "broker": "Halden Brokerage",
+  "contact": "Priya Raman",
+  "email": "priya.raman@haldenbrokerage.example",
+  "receivedDaysAgo": 1.1,
+  "body": "Hi,\n\nDelmar Print Works attached. Long standing client of ours, and a good account. Covering note is in the pack.\n\nPriya",
+  "files": [
+    "application_form.pdf",
+    "locations_and_values.csv",
+    "claims_history.csv",
+    "covering_note.pdf"
+  ],
+  "reply": {
+    "body": "Hi,\n\nAkron was built in 1999. You are right on the sprinklers there. The paper store is not covered yet. An extension is booked for February and I attach the contractor's order.\n\nPriya",
+    "files": [
+      "akron_building_details.pdf"
+    ]
+  }
+}

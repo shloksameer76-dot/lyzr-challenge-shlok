@@ -1,0 +1,16 @@
+{
+  "slug": "tolland-furniture",
+  "insured": "Tolland Furniture",
+  "subject": "New business: Tolland Furniture",
+  "broker": "Pike and Lowe",
+  "contact": "Gareth Pike",
+  "email": "gareth@pikeandlowe.example",
+  "receivedDaysAgo": 1.3,
+  "body": "Hello,\n\nNew business for you. Tolland make hardwood tables and chairs. All documents attached.\n\nGareth",
+  "files": [
+    "application.pdf",
+    "statement_of_values.csv",
+    "loss_run.csv",
+    "spray_booth_certificate.pdf"
+  ]
+}
