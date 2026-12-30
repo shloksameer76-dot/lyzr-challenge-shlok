@@ -81,8 +81,13 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
   const { facts, losses, premiums, today } = input;
   const locs = locationsOf(facts);
   const checks: Check[] = [];
-  const add = (id: string, result: Check["result"], detail: string, sources: (Fact | Loss | Premium | string | undefined)[] = []) =>
-    checks.push({ id, title: GUIDELINES.find((g) => g.id === id)!.title, result, detail, sources: sources.filter(Boolean).map((s) => (typeof s === "string" ? s : s!.id)) });
+  const conflicts = conflictsIn(facts), prevails = new Set<string>();
+  /** A rule cannot pass on a fact the documents disagree about. It waits until a person has settled which one is right. */
+  const add = (id: string, result: Check["result"], detail: string, sources: (Fact | Loss | Premium | string | undefined)[] = []) => {
+    const used = sources.filter((s): s is Fact | Loss | Premium | string => !!s), open = result === "pass" ? conflicts.filter((c) => !prevails.has(c.key) && used.some((s) => typeof s !== "string" && c.facts.some((f) => f.id === s.id))) : [];
+    const ids = [...new Set([...used.map((s) => (typeof s === "string" ? s : s.id)), ...open.flatMap((c) => c.facts.map((f) => f.id))])];
+    checks.push({ id, title: GUIDELINES.find((g) => g.id === id)!.title, result: open.length ? "conflict" : result, detail: open.length ? `${detail} The documents disagree about ${[...new Set(open.map((c) => FACTS[c.key].label.toLowerCase()))].join(" and ")}, so this can't pass until a person settles it.` : detail, sources: ids });
+  };
   const at = (l: number) => (locs.length > 1 ? ` at location ${l}` : "");
 
   const missing = missingFacts(facts);
@@ -113,6 +118,7 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
     const address = bestFact(facts, "address", l), said = bestFact(facts, "flood_zone", l);
     const hz = address ? hazardFor(address.value) : undefined;
     const zone = hz?.flood_zone ?? said?.norm;
+    if (hz) prevails.add("flood_zone"); else prevails.delete("flood_zone");
     if (!zone) { if (address) add("G-05", "missing", `No flood zone found for ${address.value}.`, [address]); continue; }
     const differs = hz && said?.norm && hz.flood_zone !== said.norm;
     // A decline has to rest on something we are sure of. If the address or the zone could not be matched to a document, it is confirmed first.
@@ -141,7 +147,6 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
     const ok = dust?.norm === "yes" && booth?.norm !== "no";
     add("G-11", ok ? "pass" : "refer", ok ? "Dust collection is in place and no unenclosed spraying is described." : "Dust collection or an enclosed spray booth is not confirmed.", [occupancy, dust, booth]);
   }
-  const conflicts = conflictsIn(facts);
   if (conflicts.length) add("G-12", "conflict", conflicts.map((c) => `${FACTS[c.key].label}${c.location ? at(c.location) : ""}: ${c.facts.map((f) => `${f.doc} says ${f.norm}`).join(", ")}.`).join(" "), conflicts.flatMap((c) => c.facts));
   else add("G-12", "pass", "The documents agree with each other on every fact that can be compared.");
   return checks;

@@ -41,7 +41,7 @@ const sendToGemini: Send = async (request, timeout) => {
 /** Gemini accepts a subset of JSON Schema. Zod adds a few keywords outside it, so they are removed. The Zod schema still checks the reply in full. */
 export function toGeminiSchema(schema: z.ZodType): Record<string, unknown> {
   const clean = (v: any): any => Array.isArray(v) ? v.map(clean) : v && typeof v === "object"
-    ? Object.fromEntries(Object.entries(v).filter(([k, x]) => k !== "$schema" && !((k === "minimum" || k === "maximum") && Math.abs(Number(x)) >= Number.MAX_SAFE_INTEGER)).map(([k, x]) => [k, clean(x)])) : v;
+    ? Object.fromEntries(Object.entries(v).filter(([k, x]) => k !== "$schema" && k !== "default" && !((k === "minimum" || k === "maximum") && Math.abs(Number(x)) >= Number.MAX_SAFE_INTEGER)).map(([k, x]) => [k, clean(x)])) : v;
   return clean(z.toJSONSchema(schema));
 }
 

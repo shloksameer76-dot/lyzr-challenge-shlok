@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { ACTION_LABEL, FACTS, type Check, type Fact, type Finding, type Recommendation, type RecordHit, type RiskFactor } from "../domain";
 import { allowedActions, conflictsIn, missingFacts } from "../guidelines";
+import { cap } from "../format";
 import { placeName } from "../schedule";
 import { runAgent } from "../gemini";
 import { COMMON, describe, describeFindings, idsOf, keepKnown, stageInfo, type FileState } from "./shared";
@@ -57,6 +58,7 @@ Write the recommendation.`;
   const known = new Set([...idsOf(state), ...findings.map((f) => f.id), ...risk.factors.map((f) => f.id), ...records.map((x) => x.ref)]);
   const check = (x: z.infer<typeof reason>) => { const sources = keepKnown(x.sources, known); return { text: x.text, sources, ...(sources.length ? {} : { unsupported: true }) }; };
   const recommendation = holdToRules({ ...r.data, reasons: r.data.reasons.map(check), counterpoints: r.data.counterpoints.map(check) }, state.checks, findings, state.facts);
+  recommendation.broker_email = asLetter(recommendation.broker_email, who.contact, state.facts);
   return { recommendation, stage: stageInfo("triage", TRIAGE_PROMPT, r, t0) };
 }
 
@@ -73,4 +75,24 @@ export function holdToRules(rec: Recommendation, checks: Check[], findings: Find
   const at = (l: number) => (l ? ` at ${placeName(facts, l)}` : ""), asks = to !== "ask_broker" ? [] : rec.questions.length ? rec.questions : [...missingFacts(facts).map((m) => `${FACTS[m.key].label}${at(m.location)}`), ...conflictsIn(facts).map((c) => `${FACTS[c.key].label}${at(c.location)}, where the documents differ`), ...checks.filter((c) => c.id === "G-07" && c.result === "missing").map(() => "A loss run that covers five years and is dated within the last 90 days")].map((question) => ({ question, why: "It is needed before a quote.", blocks_decision: true }));
   const email = to !== "ask_broker" ? { subject: "", body: "" } : rec.broker_email.body.trim() ? rec.broker_email : { subject: "A few details we need", body: `Hello,\n\nThank you for this submission. Could you send us the following?\n\n${asks.map((x, i) => `${i + 1}. ${x.question}`).join("\n")}\n\nTarnfield Underwriting` };
   return { ...rec, action: to, headline: `${ACTION_LABEL[to]}. The appetite guide settles this: ${why}.`, reasons: reasons.length ? reasons : rec.reasons, questions: asks, broker_email: email, adjusted: { from: rec.action, why } };
+}
+
+/** Models often return the letter as one block. Code sets it out as a letter: a greeting, the questions one under another, and a sign-off. The words stay the agent's. */
+export function asLetter(mail: Recommendation["broker_email"], contact: string, facts: Fact[]): Recommendation["broker_email"] {
+  let t = mail.body.replace(/\r/g, "").trim();
+  if (!t) return mail;
+  t = t.replace(/\blocation (\d+)\b/gi, (_, n) => placeName(facts, Number(n)));
+  // Each number starts its own line, as long as the numbers really count up from 1.
+  const last = [...t.matchAll(/(?:^|\s)(\d{1,2})[.)]\s+(?=\S)/g)].reduce((n, m) => (Number(m[1]) === n + 1 ? n + 1 : n), 0);
+  if (last > 1) {
+    for (let n = 1, from = 0; n <= last; n++) { const m = new RegExp(`(^|\\s+)${n}[.)]\\s+(?=\\S)`).exec(t.slice(from))!, put = `${n === 1 ? "\n\n" : "\n"}${n}. `; t = t.slice(0, from + m.index) + put + t.slice(from + m.index + m[0].length); from += m.index + put.length; }
+    // What follows the last question is a closing line, not part of it.
+    const at = t.lastIndexOf(`\n${last}. `) + 1, [, item, rest] = /^([^\n]*?[.?])\s+((?:Thank|We look|Regards|Best|Kind|Sincerely|Many thanks|Please let|Tarnfield)[\s\S]*)$/.exec(t.slice(at)) ?? [];
+    if (item) t = `${t.slice(0, at)}${item}\n\n${rest}`;
+  }
+  const first = contact.split(" ")[0], hello = /^((?:hi|hello|dear|good (?:morning|afternoon))\b[^,\n]{0,40}),\s*/i.exec(t);
+  t = hello ? `${hello[1]},\n\n${cap(t.slice(hello[0].length))}` : `Hi ${first},\n\n${cap(t)}`;
+  t = t.replace(/\s*((?:(?:Best|Kind|Warm) regards|Regards|Sincerely|Thank you|Many thanks),)?\s*(Tarnfield(?: Commercial Insurance)?(?: Underwriting(?: Team)?)?)\.?\s*$/i, (_, bye, who) => `\n\n${bye ? `${bye}\n` : ""}${who}`);
+  if (!/Tarnfield[^\n]*$/i.test(t)) t += "\n\nTarnfield Underwriting";
+  return { ...mail, body: t.replace(/\n{3,}/g, "\n\n").trim() };
 }

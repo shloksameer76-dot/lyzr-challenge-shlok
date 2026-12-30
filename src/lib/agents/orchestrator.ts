@@ -7,14 +7,15 @@ import { randomUUID } from "node:crypto";
 import { q, tx } from "../db";
 import { EMPTY_RESULT, isClosed, type AgentName, type RunResult, type StageInfo } from "../domain";
 import { GUIDELINE_VERSION, applyGuidelines, bestFact } from "../guidelines";
+import { keepEarlier } from "./keep";
 import { NoKeyError, explain, sampleMode, waits } from "../gemini";
 import { SYSTEM, append, type Actor } from "../record";
 import { findSaved } from "../saved-runs";
-import { UserError, getDocs, unreadable, getSubmission, type Run } from "../submissions";
+import { UserError, getDocs, getRun, unreadable, getSubmission, type Run } from "../submissions";
 import { INTAKE_PROMPT, intakeAgent } from "./intake";
 import { RISK_PROMPT, riskAgent } from "./risk";
 import { promptHash } from "./shared";
-import { TRIAGE_PROMPT, holdToRules, triageAgent } from "./triage";
+import { TRIAGE_PROMPT, asLetter, holdToRules, triageAgent } from "./triage";
 import { VERIFICATION_PROMPT, verificationAgent } from "./verification";
 
 const PROMPT: Partial<Record<AgentName, string>> = { intake: INTAKE_PROMPT, verification: VERIFICATION_PROMPT, risk: RISK_PROMPT, triage: TRIAGE_PROMPT };
@@ -42,7 +43,7 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
     const amounts = [...(last?.result.losses ?? []), ...(last?.result.premiums ?? [])].filter((x) => x.enteredBy);
     await t("insert into runs (id, submission_id, version, status, stage, result) values ($1,$2,$3,'running',$4,$5)", [id, submissionId, version, at, JSON.stringify(start)]);
     await append(t, submissionId, by, "read_started", version === 1 ? "The agents began their first read" : `The agents began read ${version}`, { version, reread: fromDocs });
-    return { id, version, result: start, fromDocs, entered, amounts, at };
+    return { id, version, result: start, fromDocs, entered, amounts, at, before: (last?.result.facts ?? []).filter((f) => !f.enteredBy) };
   });
 
   let result = run.result, stage: AgentName = run.at;
@@ -62,29 +63,33 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
     const s = (await getSubmission(submissionId))!, docs = await getDocs(submissionId);
     if (run.fromDocs) {
       const { stage: info, ...read } = await intakeAgent(docs);
-      const facts = [...read.facts, ...run.entered];
+      const kept = keepEarlier(read.facts, run.before, docs), back = kept.length - read.facts.length, facts = [...kept, ...run.entered];
       const bad = read.facts.filter((f) => !f.verified).length;
       // An amount a person corrected stays corrected when the same line is read again.
       const mine = (x: { doc: string; line: number }) => run.amounts.find((a) => a.doc === x.doc && a.line === x.line);
       const losses = read.losses.map((l) => { const m = mine(l); return m && "incurred" in m ? { ...l, incurred: m.incurred, enteredBy: m.enteredBy } : l; }), premiums = read.premiums.map((p) => { const m = mine(p); return m && "amount" in m ? { ...p, amount: m.amount, enteredBy: m.enteredBy } : p; });
-      await save(info, "verification", { ...read, losses, premiums, facts, read: docs.map((x) => x.ref) }, `Read ${docs.length} documents and found ${read.facts.length} details${bad ? `. ${bad} could not be matched to the documents` : ""}`);
+      await save(info, "verification", { ...read, losses, premiums, facts, read: docs.map((x) => x.ref) }, `Read ${docs.length} documents and found ${read.facts.length} details${bad ? `. ${bad} could not be matched to the documents` : ""}${back ? `. ${back} from the read before ${back === 1 ? "was" : "were"} kept, because the documents still say so` : ""}`);
       await nameIt(submissionId, facts);
     }
     result = { ...result, unreadable: unreadable(docs) };
-    const checks = applyGuidelines({ ...result, today: new Date() });
-    result = { ...result, checks, guidelineVersion: GUIDELINE_VERSION };
-    const failed = checks.filter((c) => c.result !== "pass");
-    await tx(async (t) => {
-      await t("update runs set result = $2 where id = $1", [run.id, JSON.stringify(result)]);
-      await append(t, submissionId, SYSTEM, "rules_applied", `Applied appetite guide ${GUIDELINE_VERSION}. ${failed.length ? `${failed.length} of ${checks.length} checks need attention` : `All ${checks.length} checks passed`}`, { version: run.version, checks });
-    });
+    const applyRules = async (why = "") => {
+      const checks = applyGuidelines({ ...result, today: new Date() }), failed = checks.filter((c) => c.result !== "pass");
+      result = { ...result, checks, guidelineVersion: GUIDELINE_VERSION };
+      await tx(async (t) => {
+        await t("update runs set result = $2 where id = $1", [run.id, JSON.stringify(result)]);
+        await append(t, submissionId, SYSTEM, "rules_applied", `${why}Applied appetite guide ${GUIDELINE_VERSION}${why ? " again" : ""}. ${failed.length ? `${failed.length} of ${checks.length} checks need attention` : `All ${checks.length} checks passed`}`, { version: run.version, checks });
+      });
+    };
+    await applyRules();
 
     let findings = result.findings, records = result.records, k = result.risk;
     if (stage === "verification") {
       const looked = (who: Actor) => (tool: string, input: unknown, found: unknown) => tx((t) => append(t, submissionId, who, "looked_up", LOOKUP[tool]?.(input as any) ?? tool, { version: run.version, tool, input, found }));
       const v = await verificationAgent(result, s.broker, docs, looked(agent("verification")), looked(SYSTEM));
-      await save(v.stage, "risk", { findings: v.findings, records: v.records, notes: v.notes }, v.findings.length ? `Checked our records and raised ${v.findings.length} ${v.findings.length === 1 ? "point" : "points"}` : "Checked our records and found nothing of concern");
+      const more = v.facts.length - result.facts.length;
+      await save(v.stage, "risk", { facts: v.facts, findings: v.findings, records: v.records, notes: v.notes }, v.findings.length ? `Checked our records and raised ${v.findings.length} ${v.findings.length === 1 ? "point" : "points"}` : "Checked our records and found nothing of concern");
       findings = v.findings; records = v.records;
+      if (more) await applyRules(`Verification found ${more} more ${more === 1 ? "value" : "values"} in the documents. `);
     }
     if (stage === "risk") {
       const { stage: info, ...r } = await riskAgent(result, findings, records);
@@ -122,8 +127,11 @@ export async function applySaved(submissionId: string, by: Actor) {
   const saved = await savedFor(submissionId);
   if (!saved) throw new UserError("There is no saved run of these documents.");
   await nameIt(submissionId, saved.result.facts);
-  const { checks: _, ...rest } = saved.result, checks = applyGuidelines({ ...rest, today: new Date() });
+  const to = await getSubmission(submissionId);
+  const before = (await getRun(submissionId))?.result.facts ?? [], docs = await getDocs(submissionId);
+  const { checks: _, ...rest } = { ...saved.result, facts: keepEarlier(saved.result.facts, before, docs) }, checks = applyGuidelines({ ...rest, today: new Date() });
   const result: RunResult = { ...rest, checks, guidelineVersion: GUIDELINE_VERSION, saved: { readAt: saved.readAt }, recommendation: rest.recommendation && holdToRules(rest.recommendation, checks, rest.findings, rest.facts) };
+  if (result.recommendation && to) result.recommendation = { ...result.recommendation, broker_email: asLetter(result.recommendation.broker_email, to.contact, rest.facts) };
   await tx(async (t) => {
     const [s] = await t<{ status: any }>("select status from submissions where id = $1 for update", [submissionId]);
     if (!s || isClosed(s.status)) throw new UserError("This submission has been decided. It can no longer be changed.");

@@ -106,6 +106,32 @@ test("Delmar: ask, reply, settle, refer, decide, with a full record", async () =
   const rec = await subs.getRecord(x), last = JSON.parse(rec.events.at(-1)!.payload);
   assert.equal(rec.check.ok, true); assert.equal(last.differs, false, "deciding a referral does not go against it"); assert.equal(last.seen.documents.length, 7); assert.ok(last.seen.result.facts.length);
 });
+test("a rule cannot pass on a fact an agent found disputed, until a person settles it", async () => {
+  const x = await id("Tolland"), docs = await subs.getDocs(x), before = (await read("Tolland")).r, roof = before.facts.find((f) => f.key === "roof_year")!;
+  assert.ok(result(before, "G-04").every((c) => c === "pass")); assert.deepEqual(result(before, "G-12"), ["pass"]);
+  const at = docs.flatMap((d) => d.lines.flatMap((l) => { const y = /\b(19|20)\d\d\b/.exec(l.text)?.[0]; return d.ref !== roof.doc && y && y !== roof.norm ? [{ doc: d.ref, line: l.n, quote: y, value: y, norm: y }] : []; }))[0];
+  fake.finding = { severity: "attention", title: "The documents disagree about the roof year", detail: "Two years are given.", sources: [roof.id, `${at.doc}:${at.line}`] };
+  fake.other = [{ key: "roof_year", location: roof.location, ...at }, { key: "roof_year", location: roof.location, ...at, quote: "made up", norm: "1901" }];
+  let r: RunResult; try { r = (await read("Tolland")).r; } finally { fake.finding = fake.other = undefined; }
+  assert.equal(r.facts.filter((f) => f.key === "roof_year" && f.location === roof.location).length, 2, "the made-up value is left out");
+  assert.ok(result(r, "G-04").includes("conflict")); assert.deepEqual(result(r, "G-12"), ["conflict"]); assert.ok(!guide.allowedActions(r.checks, r.findings).includes("quote"));
+  assert.match((await subs.getRecord(x)).events.findLast((e) => e.type === "rules_applied")!.summary, /Verification found 1 more value/);
+  const settled = guide.applyGuidelines({ ...r, today: new Date(), facts: [...r.facts, { ...roof, id: "P1", enteredBy: { name: "Maya", at: "", reason: "Broker confirmed" } }] });
+  assert.ok(settled.filter((c) => c.id === "G-04" || c.id === "G-12").every((c) => c.result === "pass"));
+  await read("Tolland");
+});
+test("code reads the other sprinkler level from the line a finding cites", async () => {
+  const { sprinklersIn, addOther } = await import("../src/lib/agents/verification"), docs = [{ ref: "D2", filename: "s.csv", sha256: "", lines: [{ n: 3, text: "2,Covington,Full" }] }, { ref: "D1", filename: "a.pdf", sha256: "", lines: [{ n: 9, text: "The Covington building is partially sprinklered." }] }];
+  const base = { doc: "D2", line: 3, verified: true }, facts = [{ ...base, id: "F1", key: "address" as const, location: 2, value: "12 Mill Road, Covington, KY", norm: "", quote: "Covington" }, { ...base, id: "F2", key: "sprinklers" as const, location: 2, value: "Full", norm: "full", quote: "Full" }];
+  const all = addOther(facts, sprinklersIn({ title: "Sprinklers at Covington", detail: "The schedule and the application contradict each other.", sources: ["F2", "D1:9"] }, facts, docs), docs);
+  assert.deepEqual(guide.conflictsIn(all).map((c) => c.facts.map((f) => f.norm)), [["full", "partial"]]);
+  assert.equal(sprinklersIn({ title: "Sprinklers", detail: "All good.", sources: ["D1:9"] }, facts, docs).length, 0);
+});
+test("the letter to the broker is set out as a letter", async () => {
+  const { asLetter } = await import("../src/lib/agents/triage"), body = (t: string) => asLetter({ subject: "s", body: t }, "Nadia Osei", []).body;
+  const good = "Hi Nadia,\n\nThank you. Two things in 2024. We need:\n\n1. The roof year.\n2. Are sprinklers full?\n\nWe look forward to it.\n\nTarnfield Underwriting";
+  assert.equal(body("Thank you. Two things in 2024. We need: 1. The roof year. 2. Are sprinklers full? We look forward to it. Tarnfield Underwriting"), good); assert.equal(body(good), good, "a letter that is already set out is left alone"); assert.equal(body(""), "");
+});
 test("a decision is sent to the policy system once, exactly as shown", async () => {
   const x = await id("Delmar"), s = await subs.getSubmission(x), run = (await subs.getRun(x))!, d = (await subs.getRecord(x)).events.findLast((e) => e.type === "decided")!;
   await assert.rejects(subs.sendToPolicySystem(x, sam), /Your role/);
@@ -197,6 +223,18 @@ test("starting over sets out a new desk and keeps the old records", async () => 
   const tolland = all.find((s) => s.insured === "Tolland Furniture")!; // read before, from the same documents
   assert.equal(tolland.status, "underwriter"); assert.ok((await subs.getRecord(tolland.id)).events.some((e) => e.type === "read_carried_over"));
   await assert.rejects(subs.startOver(), /a moment ago/);
+});
+test("a contradiction stays when the next read leaves one side out", async () => {
+  // As it happened with a real run: the schedule said Full, a letter then said Partial, and the second read reported only the letter.
+  const { id: x, r } = await read("Delmar"), sides = (y: RunResult) => y.facts.filter((f) => f.key === "sprinklers" && f.location === 3), first = sides(r); assert.ok(first.length > 1);
+  fake.drop = (f) => f.key === "sprinklers" && f.location === 3 && f.doc === first[0].doc;
+  let again: RunResult; try { again = (await read("Delmar")).r; } finally { fake.drop = undefined; }
+  assert.deepEqual(sides(again).map((f) => f.norm).sort(), first.map((f) => f.norm).sort()); assert.ok(result(again, "G-12").includes("conflict"));
+  assert.equal(new Set(again.facts.map((f) => f.id)).size, again.facts.length); assert.match((await subs.getRecord(x)).events.findLast((e) => e.type === "agent_finished" && e.actor.startsWith("Intake"))!.summary, /kept, because the documents still say so/);
+  const { keepEarlier } = await import("../src/lib/agents/keep"), docs = await subs.getDocs(x), f = first[0];
+  assert.equal(keepEarlier([{ ...f, norm: "none" }], [f], docs).length, 1, "the same document read again gives the newer answer");
+  assert.equal(keepEarlier([], [{ ...f, quote: "not in there at all" }], docs).length, 0, "a value that is not in the document does not come back");
+  assert.equal(keepEarlier([], [{ ...f, enteredBy: { name: "Maya", at: "", reason: "" } }], docs).length, 0, "what a person entered is kept elsewhere");
 });
 test("working days leave out weekends, both ways", async () => {
   const { workingDays, workingDaysBefore } = await import("../src/lib/priority"), monday = new Date("2027-01-04T15:00:00Z");

@@ -62,7 +62,7 @@ export function FileView(p: FileProps) {
   const Was = ({ by, was }: { by: Entered; was?: string }) => <span className="was" style={{ display: "block" }}>{(was ?? by.previous) && <s>{was ?? by.previous}</s>}Changed by {by.name.split(" ")[0]}</span>;
   const saveEdit = (value: string, reason: string) => { const e = edit!; act(() => (e.item ? setAmountAction(id, e.item, value, reason) : setFactAction(id, e.key!, e.location, value, reason)), () => { setEdit(null); say(`${cap(e.label)} was changed. The agents are checking again.`); void read(); }); };
   const undo = (f: Fact) => act(() => undoFactAction(id, f.key, f.location), () => { say("Taken back. The documents’ own value is used again."); void read(); });
-  const editor = (at: Edit["at"]) => edit?.at === at && <Editor key={edit.label + (edit.item ?? "")} e={edit} busy={busy} save={saveEdit} cancel={() => setEdit(null)} />;
+  const editor = (at: Edit["at"]) => edit?.at === at && <Editor first={first} key={edit.label + (edit.item ?? "")} e={edit} busy={busy} save={saveEdit} cancel={() => setEdit(null)} />;
   const valuesOf = (k: FactKey, l: number) => { const all = facts.filter((f) => f.key === k && f.location === l && f.value.trim()), by = all.find((f) => f.enteredBy), docs = all.filter((f) => !f.enteredBy); return { by, docs, clash: !by && FACTS[k].type !== "text" && new Set(docs.map((f) => f.norm).filter(Boolean)).size > 1, best: by ?? docs.find((f) => f.verified) ?? docs[0] }; };
   /** One value, as a link to its line. A changed value keeps the old one beside it. */
   const Value = ({ k, l, at, fmt = pretty }: { k: FactKey; l: number; at: Edit["at"]; fmt?: (f: Fact) => string }) => {
@@ -168,10 +168,10 @@ function Agents({ p, running, Src, show }: { p: FileProps; running: boolean; Src
   })}</div>;
 }
 
-function Editor({ e, busy, save, cancel }: { e: Edit; busy: boolean; save: (v: string, why: string) => void; cancel: () => void }) {
+function Editor({ e, first, busy, save, cancel }: { e: Edit; first: string; busy: boolean; save: (v: string, why: string) => void; cancel: () => void }) {
   const t = e.key ? FACTS[e.key].type : "money", opts = { yesno: ["Yes", "No"], sprinkler: ["Full", "Partial", "None"] }[t as string], [v, setV] = useState(opts ? (opts.find((o) => e.value.toLowerCase().startsWith(o.toLowerCase())) ?? "") : e.value), [why, setWhy] = useState(""), box = useRef<HTMLFormElement>(null);
   useEffect(() => { box.current?.scrollIntoView({ block: "nearest" }); }, []);
-  return <form className="edit" ref={box} onSubmit={(x) => { x.preventDefault(); save(v, why); }}><b>Change {e.label}</b><div className="two2"><label>Right value{opts ? <select autoFocus required value={v} onChange={(x) => setV(x.target.value)}><option value="" disabled>Choose</option>{opts.map((o) => <option key={o}>{o}</option>)}</select> : <input autoFocus required value={v} onChange={(x) => setV(x.target.value)} type={t === "date" ? "date" : "text"} maxLength={300} />}</label><label>How do you know?<input required minLength={5} maxLength={500} value={why} onChange={(x) => setWhy(x.target.value)} placeholder="Priya confirmed it by phone" /></label></div>
+  return <form className="edit" ref={box} onSubmit={(x) => { x.preventDefault(); save(v, why); }}><b>Change {e.label}</b><div className="two2"><label>Right value{opts ? <select autoFocus required value={v} onChange={(x) => setV(x.target.value)}><option value="" disabled>Choose</option>{opts.map((o) => <option key={o}>{o}</option>)}</select> : <input autoFocus required value={v} onChange={(x) => setV(x.target.value)} type={t === "date" ? "date" : "text"} maxLength={300} />}</label><label>How do you know?<input required minLength={5} maxLength={500} value={why} onChange={(x) => setWhy(x.target.value)} placeholder={`${first} confirmed it by phone`} /></label></div>
     <div className="act"><button className="btn k" disabled={busy}>Save and check again</button><button type="button" className="btn" onClick={cancel}>Cancel</button><span className="mut sm">The old value, your name and your reason stay on the record.</span></div></form>;
 }
 

@@ -15,7 +15,7 @@ ${factList}
 Rules
 - Every fact needs doc (the document ref), line (the line number) and quote (words copied exactly from that line, as short as will still show the value).
 - value is the fact as a person would write it. norm is the same fact in a standard form: number and money are digits only, dates are YYYY-MM-DD, yesno is yes or no, sprinkler is full, partial or none, zone is the flood zone code. For text, repeat the value.
-- If two documents state the same fact, report both, even when they disagree. Do not choose between them.
+- If two documents state the same fact, report both, even when they disagree. Do not choose between them. When a later document changes a value, still report the earlier value from its own document.
 - A fact marked "whole business" has one value per document, however many locations there are. occupancy is the main use of the business, taken from the application where there is one. The use of a single location belongs in a note only if it matters.
 - If one sentence covers every location ("all sites are sprinklered"), report it once for each location.
 - Never guess. If a fact is not stated, leave it out. An empty cell is not a fact.
