@@ -45,10 +45,10 @@ export default async function Home() {
 
   const total: [string | number, string, string, boolean?][] = [[open.length, "Open", "/submissions"], [money(sum(open)), "Insured value", "/submissions"], [money(sum(late)), "Waiting over a day", "/submissions?show=over", late.length > 0], [week.length, "Decided this week", "/records?show=week"]];
   /** Says why the first one comes first, in the terms the order is worked out from. */
-  const start = (r: Row) => <>Start with {r.insured}. {r.reading === "failed" ? "The agents could not finish reading it" : <>{r.broker} has waited {r.waited}{r.reasons.length ? `${r.reasons.length > 1 ? "," : " and"} ${list(r.reasons)}` : ""}</>}.</>;
+  const start = (r: Row) => <>Start with {r.insured}. {r.reading === "failed" ? "The agents could not finish reading it" : user.role === "assistant" && r.replied ? `${r.first} has replied, ${r.settle ? "and one answer is yours to settle" : "so it can move on"}` : <>{r.broker} has waited {r.waited}{r.reasons.length ? `${r.reasons.length > 1 ? "," : " and"} ${list(r.reasons)}` : ""}</>}.</>;
   let h = "", day: React.ReactNode = "", btn: [string, string] | null = null, nums = total, body: React.ReactNode = null, groups: [string, Line[]][] = [];
   const row = (r: Row, text: React.ReactNode, button: React.ReactNode) => <div className="it" key={r.id}><div><Link className="nm" href={href(r)}>{r.insured}</Link> <span className={r.late ? "red" : "mut"} style={{ marginLeft: 6 }}>{r.value ? `${money(r.value)}, ` : ""}waiting {r.waited}</span><WaitBar days={r.days} /><p>{text}{r.nudged && <> <span className="tag a">{r.holder === user.id ? "You were reminded" : "Reminder sent"}</span></>}</p></div>{button}</div>;
-  const open_ = (r: Row, t: string) => <Link className="btn" href={`${href(r)}${r.tab === "emails" && user.role === "assistant" ? "?tab=emails" : ""}`}>{t}</Link>;
+  const open_ = (r: Row, t: string) => <Link className="btn" href={`${href(r)}${user.role !== "assistant" ? "" : r.settle ? "?go=settle" : r.tab === "emails" ? "?tab=emails" : ""}`}>{t}</Link>;
   const idea = (r: Row) => <><Ai />Suggested: {suggests(r.act, r.first)}. {r.why}</>;
 
   if (user.role === "assistant") {

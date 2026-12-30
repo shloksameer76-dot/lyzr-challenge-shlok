@@ -105,7 +105,7 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
       const looked = (who: Actor) => (tool: string, input: unknown, found: unknown) => tx((t) => append(t, submissionId, who, "looked_up", LOOKUP[tool]?.(input as any) ?? tool, { version: run.version, tool, input, found }));
       const v = words(await verificationAgent(result, s.broker, docs, looked(agent("verification")), looked(SYSTEM)));
       const more = v.facts.length - result.facts.length;
-      await save(v.stage, "risk", { facts: v.facts, findings: v.findings, records: v.records, notes: v.notes }, v.findings.length ? `Checked our records and raised ${v.findings.length} ${v.findings.length === 1 ? "point" : "points"}` : "Checked our records and found nothing of concern");
+      await save(v.stage, "risk", { facts: v.facts, findings: v.findings, records: v.records, notes: v.notes, ...(more ? {} : { checks: applyGuidelines({ ...result, findings: v.findings, records: v.records, stages: [...result.stages, v.stage], today: new Date() }) }) }, v.findings.length ? `Checked our records and raised ${v.findings.length} ${v.findings.length === 1 ? "point" : "points"}` : "Checked our records and found nothing of concern");
       findings = v.findings; records = v.records;
       if (more) await applyRules(`Verification found ${more} more ${more === 1 ? "value" : "values"} in the documents. `);
     }

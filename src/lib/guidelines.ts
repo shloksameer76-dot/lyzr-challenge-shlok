@@ -96,7 +96,12 @@ export function lossSummary(losses: Loss[], premiums: Premium[]) {
   return { incurred, premium, ratio: premium > 0 ? incurred / premium : undefined, years: new Set(premiums.map((p) => p.period.trim())).size };
 }
 
-export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums: Premium[]; today: Date; unreadable?: string[]; replied?: string[]; /** Only for trying out a new limit. */ limits?: typeof LIMITS }): Check[] {
+/** A cancelled policy in our own records that an agent judged to be this business, or that stands at one of its addresses. */
+function ourCancellation(facts: Fact[], records: RecordHit[], findings: Finding[]) {
+  const street = (a: string) => a.toLowerCase().split(",")[0].replace(/[^a-z0-9]/g, ""), here = facts.filter((f) => f.key === "address").map((f) => street(f.value));
+  return records.find((r) => r.kind === "policy" && /cancelled|non-renewed/i.test(r.body) && (findings.some((f) => f.sources.includes(r.ref)) || here.includes(street(r.body))));
+}
+export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums: Premium[]; today: Date; unreadable?: string[]; replied?: string[]; /** What our own systems returned, and the agents that have finished. */ records?: RecordHit[]; findings?: Finding[]; stages?: { name: string }[]; /** Only for trying out a new limit. */ limits?: typeof LIMITS }): Check[] {
   const L = input.limits ?? LIMITS;
   const { losses, premiums, today } = input, facts = input.facts.filter(usable);
   const locs = locationsOf(input.facts);
@@ -169,7 +174,11 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
   const panels = bestFact(facts, "insulated_panels");
   if (panels?.norm) add("G-09", panels.norm === "yes" ? "refer" : "pass", panels.norm === "yes" ? "Combustible insulated panels are present." : "No combustible insulated panels.", [panels]);
   const cancelled = bestFact(facts, "prior_cancellation");
-  if (cancelled?.norm) add("G-10", cancelled.norm === "yes" ? "refer" : "pass", cancelled.norm === "yes" ? "The application declares a cancellation or non-renewal." : "The application declares none. See findings for what our own records say.", [cancelled]);
+  if (cancelled?.norm) {
+    const declared = cancelled.norm === "yes", ours = ourCancellation(facts, input.records ?? [], input.findings ?? []), looked = input.stages?.some((s) => s.name === "verification");
+    const say = ours ? `our records show policy ${ours.ref}, for ${ours.title.split(",")[0]}, ${(/(?:cancelled|non-renewed)[^.]*/i.exec(ours.body)![0]).replace(/^./, (c) => c.toLowerCase())}` : "our records show no cancelled policy for this business or at its addresses";
+    add("G-10", declared || ours ? "refer" : "pass", `The application declares ${declared ? "a cancellation or non-renewal" : "none"}${ours || looked ? `${!declared && ours ? ", but" : ", and"} ${say}` : ""}.`, [cancelled, ours?.ref]);
+  }
   if (/wood|furniture/i.test(occupancy?.value ?? "")) {
     const dust = bestFact(facts, "dust_collection"), booth = bestFact(facts, "spray_booth");
     const ok = dust?.norm === "yes" && booth?.norm !== "no";

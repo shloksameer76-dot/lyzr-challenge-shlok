@@ -4,7 +4,8 @@
  */
 import { z } from "zod";
 import { FACTS, FACT_KEYS, type Doc, type Fact, type Finding, type Note, type RecordHit } from "../domain";
-import { levelIn, renderDocs, verifyFact } from "../documents";
+import { levelIn, renderDocs } from "../documents";
+import { checkFact } from "../locate";
 import { runAgent, type OnTool } from "../gemini";
 import { recordTools } from "../tools/records";
 import { GUIDELINES, conflictsIn, guideFor, missingFacts } from "../guidelines";
@@ -73,7 +74,7 @@ const plain = (x: string) => x.toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace
 export function addOther(facts: Fact[], other: { key: Fact["key"]; location: number; doc: string; line: number; quote: string; value: string; norm: string }[], docs: Doc[]): Fact[] {
   const more: Omit<Fact, "id">[] = [];
   for (const o of other) {
-    const f = verifyFact(docs, { ...o, location: FACTS[o.key].perLocation ? Math.max(1, o.location) : 0 }), beside = [...facts, ...more].filter((x) => x.key === f.key && x.location === f.location);
+    const f = checkFact(docs, { ...o, location: FACTS[o.key].perLocation ? Math.max(1, o.location) : 0 }), beside = [...facts, ...more].filter((x) => x.key === f.key && x.location === f.location);
     if (FACTS[f.key].type === "text" || !f.verified || beside.some((x) => x.doc === f.doc && (x.norm === f.norm || x.line === f.line))) continue;
     // Sprinklers have to be read from the words themselves, since they decide the most.
     if (f.key === "sprinklers" && levelIn(f.quote) !== f.norm) continue;

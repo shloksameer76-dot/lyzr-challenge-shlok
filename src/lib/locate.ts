@@ -2,7 +2,7 @@
  * An agent often reads the right value and points to the wrong place: another document, another line, or words that are nearly the ones on the page.
  * Here code looks through every document of the submission for the line that does say it. The agent's value is never changed to fit. Either a line says it, or it stays unmatched.
  */
-import { FACTS, type Cite, type Doc, type Fact, type FactKey } from "./domain";
+import { FACTS, FACT_KEYS, type Cite, type Doc, type Fact, type FactKey } from "./domain";
 import { cleanNorm, findQuote, levelIn, sprinklerIn, verifyAmount, verifyFact } from "./documents";
 import { isSheet, sheetTables } from "./schedule";
 
@@ -44,6 +44,34 @@ function says(key: FactKey, norm: string, value: string, text: string): boolean 
 }
 
 type Claim = Omit<Fact, "id" | "verified">;
+const amount = (key: FactKey) => FACTS[key].type === "number" || FACTS[key].type === "money";
+/**
+ * The words can be on the line and still belong to something else: a roof year is not the year built.
+ * In a table the value has to stand under its own heading. In a form it has to follow its own label.
+ */
+function wrongPlace(docs: Doc[], f: Claim): { problem: string; blank?: boolean } | undefined {
+  const d = docs.find((x) => x.ref === f.doc), line = d?.lines.find((l) => l.n === f.line); if (!d || !line) return;
+  const other = (h: string, keys: readonly FactKey[] = FACT_KEYS) => !HEAD[f.key].test(flat(h)) && keys.some((k) => k !== f.key && HEAD[k].test(flat(h)));
+  const table = tablesOf(d).find((t) => (t.heading?.length ?? 0) >= 3 && t.rows.some((r) => r.n === f.line));
+  if (table) {
+    const head = table.heading!, cells = table.rows.find((r) => r.n === f.line)!.cells, own = head.flatMap((h, i) => (HEAD[f.key].test(flat(h)) ? [i] : []));
+    const holds = (i: number) => says(f.key, f.norm, f.value, cells[i]) || (amount(f.key) ? numbers(cells[i]).includes(Number(f.norm)) : FACTS[f.key].type === "text" && !!flat(f.quote) && ` ${flat(cells[i])} `.includes(` ${flat(f.quote)} `));
+    if (own.some(holds)) return;
+    if (own.length) return own.every((i) => !cells[i].trim()) ? { problem: `The ${head[own[0]].toLowerCase()} column is blank in that row.`, blank: true } : { problem: `The ${head[own[0]].toLowerCase()} column says ${cells[own.find((i) => cells[i].trim())!].trim()}.` };
+    // A heading nobody foresaw is left to the reader, but not one that belongs to another value.
+    const at = head.flatMap((_, i) => (cells[i].trim() && holds(i) ? [i] : []));
+    return at.length && at.every((i) => other(head[i])) ? { problem: `It stands under ${head[at[0]].toLowerCase()}.`, blank: true } : undefined;
+  }
+  const label = /^([^:,]{2,90}):\s*(.+)$/.exec(line.text.trim());
+  if (label && amount(f.key) && other(label[1], FACT_KEYS.filter(amount)) && !HEAD[f.key].test(flat(label[2]))) return { problem: `That line gives the ${label[1].toLowerCase()}.` };
+}
+/** The words were found, whether or not the value can be read from them. */
+const onLine = (f: { problem?: string }) => !f.problem || !/were not found/.test(f.problem);
+/** The words are on the line, and the line is about this value. Every value an agent reads has to pass it. */
+export function checkFact(docs: Doc[], claim: Claim): Omit<Fact, "id"> & { blank?: boolean } {
+  const f = verifyFact(docs, claim), wrong = f.verified || onLine(f) ? wrongPlace(docs, f) : undefined;
+  return wrong && (f.verified || wrong.blank) ? { ...f, verified: false, ...wrong } : f;
+}
 type Place = { location: number; street: string; town: string };
 const placesOf = (facts: Pick<Fact, "key" | "location" | "value">[]): Place[] => facts.filter((f) => f.key === "address").map((f) => { const [street, town] = f.value.split(",").map(flat); return { location: f.location, street, town: town ?? "" }; }).filter((p) => p.street.length > 3);
 /** The building a line is about: its own number when it can be told, 0 when the line names none, and -1 when it names several. */
@@ -85,12 +113,12 @@ function linesFor(f: Claim, docs: Doc[], places: Place[]) {
   return { sure, near };
 }
 
-/** Tests one claim, and looks for its real line when the one it gave does not hold. A line that was corrected keeps what the agent said beside it. */
-export function matchFact(docs: Doc[], claim: Claim, all: Pick<Fact, "key" | "location" | "value">[]): Omit<Fact, "id"> {
-  const f = tidy(claim, docs), norm = cleanNorm(f.key, f.norm) || cleanNorm(f.key, f.value), given = verifyFact(docs, { ...f, norm: norm || f.norm }), places = placesOf(all);
+/** Tests one claim, and looks for its real line when the one it gave does not hold. A claim is blank when the document leaves that cell empty, so nothing was read at all. A line that was corrected keeps what the agent said beside it. */
+export function matchFact(docs: Doc[], claim: Claim, all: Pick<Fact, "key" | "location" | "value">[]): Omit<Fact, "id"> & { blank?: boolean } {
+  const f = tidy(claim, docs), norm = cleanNorm(f.key, f.norm) || cleanNorm(f.key, f.value), at = verifyFact(docs, { ...f, norm: norm || f.norm }), places = placesOf(all);
   // The right word in the row of another building is still the wrong line.
-  const row = docs.find((d) => d.ref === given.doc), table = given.verified && f.location && row ? tablesOf(row).find((t) => (t.heading?.length ?? 0) >= 3 && t.rows.some((r) => r.n === given.line)) : undefined;
-  const own = table ? buildingOf(row!.lines.find((l) => l.n === given.line)!.text, places) : 0, astray = own > 0 && own !== f.location;
+  const row = docs.find((d) => d.ref === at.doc), table = onLine(at) && f.location && row ? tablesOf(row).find((t) => (t.heading?.length ?? 0) >= 3 && t.rows.some((r) => r.n === at.line)) : undefined;
+  const own = table ? buildingOf(row!.lines.find((l) => l.n === at.line)!.text, places) : 0, astray = own > 0 && own !== f.location, given = astray ? at : checkFact(docs, { ...f, norm: norm || f.norm });
   if (given.verified && !astray) return given;
   const said = { doc: claim.doc, line: claim.line, quote: claim.quote }, lost = { ...given, verified: false, problem: astray ? "The line it points to is about another building." : given.problem, said };
   if (FACTS[f.key].type !== "text" && !norm) return lost;
@@ -103,7 +131,7 @@ export function matchFact(docs: Doc[], claim: Claim, all: Pick<Fact, "key" | "lo
     if (line && wordsIn(f.quote) >= 4 && !(who > 0 && who !== f.location)) hits.push({ doc: at[0], line, quote: f.quote });
   }
   if (!hits.length) return lost;
-  const found = verifyFact(docs, { ...f, norm, ...hits[0] });
+  const found = checkFact(docs, { ...f, norm, ...hits[0] });
   return found.verified ? { ...found, said } : lost;
 }
 

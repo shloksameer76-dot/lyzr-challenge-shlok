@@ -103,14 +103,16 @@ const dayName = (iso: string, now: Date) => { const f = (x: Date) => x.toLocaleD
 const plain = (x: string) => x.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\b(inc|llc|ltd|lp|co|company|corp)\b/g, "").replace(/\s+/g, " ").trim();
 const twinOf = (s: ListRow, all: ListRow[]) => all.find((o) => o.id !== s.id && !isClosed(o.status) && o.broker !== s.broker && plain(o.insured) === plain(s.insured))?.broker;
 
+/** A broker who has answered is not left waiting: a file with an answer to settle comes first, then the others that came back. */
+const back = (r: Row) => (r.settle ? 0 : r.replied ? 1 : 2);
 /** The files one person can act on now, most urgent first. */
-export const needs = (user: User, rows: Row[]) => user.role === "compliance" ? rows.filter((r) => r.decided && !r.decided.read && (r.decided.differs || r.decided.act === "decline")) : rows.filter((r) => r.holder === user.id && (r.reading === null || r.reading === "failed"));
+export const needs = (user: User, rows: Row[]) => user.role === "compliance" ? rows.filter((r) => r.decided && !r.decided.read && (r.decided.differs || r.decided.act === "decline")) : rows.filter((r) => r.holder === user.id && (r.reading === null || r.reading === "failed")).sort((a, b) => (user.role === "assistant" ? back(a) - back(b) : 0));
 
 const verb = (r: Row, role: User["role"]) => role === "compliance" ? `Read the record of ${r.insured}` : role !== "assistant" ? `Decide on ${r.insured}` : r.asks ? `Ask ${r.first} about ${r.insured}` : r.settle ? `Settle the answer on ${r.insured}` : r.gap.check ? `Check the values on ${r.insured}` : r.stale ? `Check ${r.insured} again` : r.reading === "failed" ? `Try ${r.insured} again` : `Pass ${r.insured} to ${ROB.name.split(" ")[0]}`;
 /** The one thing to do next, for the person who is signed in. Home starts with it and the strip on top names it, so the two always agree. With nothing left, it points to the next person who has work. */
 export function nextStep(user: User, rows: Row[]): { who: string; path: string; text: string } {
   const [top] = needs(user, rows);
-  if (top) return { who: user.id, path: user.role === "compliance" ? `/records/${top.id}` : `/submissions/${top.id}${user.role === "assistant" && top.tab === "emails" ? "?tab=emails" : ""}`, text: verb(top, user.role) };
+  if (top) return { who: user.id, path: user.role === "compliance" ? `/records/${top.id}` : `/submissions/${top.id}${user.role !== "assistant" ? "" : top.settle ? "?go=settle" : top.tab === "emails" ? "?tab=emails" : ""}`, text: verb(top, user.role) };
   const at = USERS.findIndex((u) => u.id === user.id), then = [...USERS.slice(at + 1), ...USERS.slice(0, at)].map((u) => ({ u, n: needs(u, rows).length })).find((x) => x.n);
   return then ? { who: then.u.id, path: "/", text: `Carry on as ${then.u.name.split(" ")[0]}, with ${then.n} ${then.u.role === "assistant" ? "to prepare" : then.u.role === "compliance" ? "to read" : "to decide"}` } : { who: user.id, path: "/", text: "Nothing is waiting for anyone" };
 }

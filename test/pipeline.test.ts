@@ -90,7 +90,7 @@ test("Delmar: ask, reply, settle, refer, decide, with a full record", async () =
   let run = (await subs.getRun(x))!;
   assert.equal(guide.missingFacts(run.result.facts).length, 0);
   await subs.setFact(x, maya, "sprinklers", 3, "Partial", "The broker confirmed it in the reply");
-  assert.match((await subs.getRecord(x)).events.at(-1)!.summary, /^Changed sprinklers for Akron: Partial$/, "the record names the building");
+  assert.match((await subs.getRecord(x)).events.at(-1)!.summary, /^Confirmed sprinklers for Akron: Partial$/, "the record names the building");
   run = (await subs.getRun(x))!;
   assert.equal(run.stale, true); assert.equal(guide.conflictsIn(run.result.facts).length, 0);
   assert.ok(result(run.result, "G-03").includes("refer"));

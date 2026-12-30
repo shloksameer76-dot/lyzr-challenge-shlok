@@ -4,7 +4,7 @@
  * code puts the schedule's value back beside it, so the guide sees both and a person has to settle it.
  */
 import { FACTS, type Doc, type Fact } from "../domain";
-import { verifyFact } from "../documents";
+import { checkFact } from "../locate";
 
 const words = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 /** Adds facts that are not there yet, with ids that no other fact has. */
@@ -27,7 +27,7 @@ export function keepEarlier(now: Fact[], before: Fact[], docs: Doc[]): Fact[] {
     const same = now.filter((x) => x.key === f.key && x.location === location && !x.enteredBy && x.verified);
     // The same document was read again and gave an answer, so the new answer stands. Text is only put back where nothing was found.
     if (same.some((x) => x.doc === f.doc) || (FACTS[f.key].type === "text" && same.length)) return [];
-    const { id: _, ...rest } = f, checked = verifyFact(docs, { ...rest, location });
+    const { id: _, ...rest } = f, checked = checkFact(docs, { ...rest, location });
     return checked.verified ? [checked] : [];
   });
   return addFacts(now, kept);

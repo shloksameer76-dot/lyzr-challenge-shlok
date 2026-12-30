@@ -314,8 +314,8 @@ export async function setFact(id: string, user: User, key: FactKey, location: nu
     open(s);
     if (!r || r.status !== "done") throw new UserError("The first read has not finished. Try again when it has.");
     const loc = def.perLocation ? Math.max(1, Math.trunc(location) || 1) : 0;
-    const before = bestFact(r.result.facts, key, loc);
-    const fact: Fact = { id: "", key, location: loc, value: v, norm: norm || v, doc: "", line: 0, quote: "", verified: true, enteredBy: { name: user.name, at: moment().toISOString(), reason: why, previous: before?.value } };
+    const before = bestFact(r.result.facts, key, loc), confirmed = !!before && (def.type === "text" ? before.value.trim().toLowerCase() === v.toLowerCase() : before.norm === norm);
+    const fact: Fact = { id: "", key, location: loc, value: v, norm: norm || v, doc: "", line: 0, quote: "", verified: true, enteredBy: { name: user.name, at: moment().toISOString(), reason: why, previous: before?.value, ...(confirmed ? { confirmed } : {}) } };
     // What the documents say stays in the file. The person's entry takes precedence over it.
     const kept = r.result.facts.filter((f) => !(f.enteredBy && f.key === key && f.location === loc));
     const n = Math.max(0, ...kept.filter((f) => f.id.startsWith("P")).map((f) => Number(f.id.slice(1)))) + 1;
@@ -323,7 +323,7 @@ export async function setFact(id: string, user: User, key: FactKey, location: nu
     const result: RunResult = { ...r.result, facts, checks: applyGuidelines({ ...r.result, facts, today: new Date() }), guidelineVersion: GUIDELINE_VERSION };
     await t("update runs set result = $2, stale = true where id = $1", [r.id, JSON.stringify(result)]);
     if (key === "effective_date") await t("update submissions set effective_date = $2 where id = $1", [id, norm]);
-    await append(t, id, asActor(user), "detail_changed", `${before ? "Changed" : "Added"} ${def.label.toLowerCase()}${loc ? ` for ${placeName(facts, loc)}` : ""}: ${v}`, { key, location: loc, before: before?.value ?? null, after: v, reason: why, checks: result.checks });
+    await append(t, id, asActor(user), "detail_changed", `${confirmed ? "Confirmed" : before ? "Changed" : "Added"} ${def.label.toLowerCase()}${loc ? ` for ${placeName(facts, loc)}` : ""}: ${v}`, { key, location: loc, before: before?.value ?? null, after: v, ...(confirmed ? { confirmed } : {}), reason: why, checks: result.checks });
   });
 }
 
@@ -355,11 +355,11 @@ export async function setAmount(id: string, user: User, itemId: string, value: s
     if (!r || r.status !== "done") throw new UserError("The first read has not finished. Try again when it has.");
     const loss = r.result.losses.find((l) => l.id === itemId), prem = r.result.premiums.find((p) => p.id === itemId);
     if (!loss && !prem) throw new UserError("This amount is no longer in the file.");
-    const was = loss ? loss.incurred : prem!.amount, by = { name: user.name, at: new Date().toISOString(), reason: why, previous: String((loss ?? prem)!.enteredBy?.previous ?? was) };
+    const was = loss ? loss.incurred : prem!.amount, by = { name: user.name, at: new Date().toISOString(), reason: why, previous: String((loss ?? prem)!.enteredBy?.previous ?? was), ...(was === amount ? { confirmed: true } : {}) };
     const losses = r.result.losses.map((l) => (l === loss ? { ...l, incurred: amount, enteredBy: by } : l)), premiums = r.result.premiums.map((p) => (p === prem ? { ...p, amount, enteredBy: by } : p));
     const result: RunResult = { ...r.result, losses, premiums, checks: applyGuidelines({ ...r.result, losses, premiums, today: new Date() }), guidelineVersion: GUIDELINE_VERSION };
     await t("update runs set result = $2, stale = true where id = $1", [r.id, JSON.stringify(result)]);
-    await append(t, id, asActor(user), "detail_changed", `Changed ${loss ? `the claim of ${loss.date}` : `the premium for ${prem!.period}`}: $${amount.toLocaleString("en-US")}`, { item: itemId, label: loss ? `Claim, ${loss.date}` : `Premium, ${prem!.period}`, before: `$${was.toLocaleString("en-US")}`, after: `$${amount.toLocaleString("en-US")}`, reason: why, checks: result.checks });
+    await append(t, id, asActor(user), "detail_changed", `${was === amount ? "Confirmed" : "Changed"} ${loss ? `the claim of ${loss.date}` : `the premium for ${prem!.period}`}: $${amount.toLocaleString("en-US")}`, { item: itemId, label: loss ? `Claim, ${loss.date}` : `Premium, ${prem!.period}`, before: `$${was.toLocaleString("en-US")}`, after: `$${amount.toLocaleString("en-US")}`, ...(was === amount ? { confirmed: true } : {}), reason: why, checks: result.checks });
   });
 }
 

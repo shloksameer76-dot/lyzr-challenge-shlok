@@ -22,6 +22,7 @@ Rules
 - A fact marked "whole business" has one value per document, however many locations there are. occupancy is the main use of the business, taken from the application where there is one. The use of a single location belongs in a note only if it matters.
 - If one sentence covers every location ("all sites are sprinklered"), report it once for each location.
 - Never guess. If a fact is not stated, leave it out. An empty cell is not a fact.
+- In a table, take each value from the column under its own heading. Count the commas when a cell is empty, so that the next column does not slip into its place.
 - Number locations as the schedule of values does. Match other documents to that numbering by address.
 - "Combustible insulated panels" is yes only when a polystyrene or polyurethane core is described.
 - competing_insurers is yes only when a document says another insurer or market has this business.
@@ -59,7 +60,8 @@ export async function intakeAgent(docs: Doc[], run: typeof runAgent = runAgent) 
   }
   const all = [...read.facts, ...read.losses, ...read.premiums], corrected = all.filter((x) => x.verified && x.said).length;
   // What the agent really said is kept whenever a reference did not hold, so that the cause can be seen later.
-  return { ...read, stage: stageInfo("intake", INTAKE_PROMPT, r, t0), corrected, raw: all.some((x) => x.said) || raw.length > 1 ? raw : undefined };
+  const { blank, ...kept } = read;
+  return { ...kept, stage: stageInfo("intake", INTAKE_PROMPT, r, t0), corrected, raw: blank || all.some((x) => x.said) || raw.length > 1 ? raw : undefined };
 }
 
 /** The model's answer is a claim. This is where each claim is tested against the documents. */
@@ -70,7 +72,8 @@ export function checkIntake(out: Output, docs: Doc[]) {
   const whole = (f: { key: Fact["key"]; doc: string; value: string }) => FACTS[f.key].perLocation || FACTS[f.key].type !== "text" ? [] : [`${f.key}|${f.doc}`, `${f.key}|${words(f.value)}`];
   const claims = out.facts.filter((f) => f.value.trim()).map((f) => ({ ...f, location: FACTS[f.key].perLocation ? Math.max(1, f.location) : 0 }));
   // Each claim is matched first, because two of them can turn out to be the same line.
-  const matched = claims.map((f) => matchFact(docs, f, claims)), sure = matched.filter((f) => f.verified), key = (f: Omit<Fact, "id">) => [f.key, f.location, words(f.norm)].join("|"), held = new Set(sure.map(key));
+  // A cell that is empty in the document stays empty: the value beside it belongs to another column.
+  const tested = claims.map((f) => matchFact(docs, f, claims)), matched = tested.filter((f) => f.verified || !f.blank).map(({ blank: _, ...f }) => f), sure = matched.filter((f) => f.verified), key = (f: Omit<Fact, "id">) => [f.key, f.location, words(f.norm)].join("|"), held = new Set(sure.map(key));
   const facts: Fact[] = matched.filter((f) => f.verified || !held.has(key(f)))
     .filter((f) => { const k = [[f.key, f.location, f.doc, words(f.norm)].join("|"), ...whole(f)]; if (k.some((x) => seen.has(x))) return false; k.forEach((x) => seen.add(x)); return true; })
     .map((f, i) => ({ id: `F${i + 1}`, ...f }));
@@ -81,5 +84,5 @@ export function checkIntake(out: Output, docs: Doc[]) {
     const doc = others.length === 1 ? others[0] : undefined, at = line || (doc ? findQuote(doc, { ...n, doc: doc.ref }) : 0);
     return { id: `N${i + 1}`, ...n, ...(doc ? { doc: doc.ref } : {}), line: at || n.line, verified: at > 0 };
   });
-  return { facts, losses, premiums, notes };
+  return { facts, losses, premiums, notes, blank: tested.length - matched.length };
 }

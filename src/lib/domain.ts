@@ -33,7 +33,7 @@ export const FACT_KEYS = Object.keys(FACTS) as [FactKey, ...FactKey[]];
 
 export type Cite = { doc: string; line: number; quote: string };
 /** Set when a person changed what the agents read. */
-export type Entered = { name: string; at: string; reason: string; previous?: string };
+export type Entered = { name: string; at: string; reason: string; previous?: string; /** The person checked the value and kept it. */ confirmed?: boolean };
 export type Fact = Cite & {
   id: string; key: FactKey; location: number; value: string; norm: string;
   /** true when the quoted words were found in the document and carry the value */

@@ -115,3 +115,5 @@ details.more summary{cursor:pointer;font-size:var(--h);line-height:24px;font-wei
 .ppl .who{display:flex;justify-content:space-between;align-items:center}
 .tryr{display:flex;flex-wrap:wrap;gap:12px;align-items:end}.tryr label{display:grid;gap:5px;font-size:var(--s);color:var(--mut)}.tryr :is(input,select){height:36px;border:1px solid var(--edge);border-radius:1px;padding:0 12px;background:#fff;color:var(--ink);font-size:var(--t)}.tryr input{width:150px}.tryr select{width:240px}.tryr input[readonly]{background:var(--band)}
 @media(max-width:1119px){.strip form>button{flex:none}}
+/* On a phone the strip scrolls sideways, so what to do next stands first in it. */
+@media(max-width:1119px){.strip .nx{order:-1;margin-left:0}}

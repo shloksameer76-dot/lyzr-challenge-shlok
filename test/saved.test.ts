@@ -52,6 +52,10 @@ test("Home and the strip name the same next step, and each person has their own"
   USERS.forEach((u, i) => { assert.equal(steps[i].who, u.id); assert.ok(steps[i].path.includes(needs(u, rows)[0].id) && steps[i].text.includes(needs(u, rows)[0].insured)); });
   assert.equal(steps[0].text, "Ask Priya about Delmar Print Works"); assert.equal(new Set(steps.map((x) => x.path)).size, 4);
   const only = rows.filter((r) => r.holder === "u3"); assert.deepEqual(nextStep(maya, only), { who: "u3", path: "/", text: "Carry on as Ingrid, with 1 to decide" }); assert.equal(nextStep(maya, []).text, "Nothing is waiting for anyone");
+  // A broker who has answered comes first, however long the others have waited, and the step opens the answer.
+  const back = rows.map((r) => (r.insured.startsWith("Delmar") ? { ...r, settle: true, replied: true, asks: false, tab: "overview" as const } : r)).sort((a) => (a.insured.startsWith("Delmar") ? 1 : -1)), delmar = back.at(-1)!;
+  assert.equal(needs(maya, back)[0].id, delmar.id); assert.deepEqual(nextStep(maya, back), { who: "u1", path: `/submissions/${delmar.id}?go=settle`, text: "Settle the answer on Delmar Print Works" });
+  assert.equal(needs(maya, back.map((r) => ({ ...r, settle: false })))[0].id, delmar.id, "it stays first until it is passed on");
 });
 test("trying a new limit shows what would change, and changes nothing", async () => {
   const { getDesk } = await import("../src/lib/desk"), { readTry, whatIf } = await import("../src/lib/what-if"), { LIMITS } = await import("../src/lib/guidelines"), { open, subs: all } = await getDesk(), was = JSON.stringify([all, LIMITS]);
@@ -66,6 +70,7 @@ test("a file that opened from a saved run goes all the way to a sent decision", 
   await subs.askBroker(id, maya, "Two details", "Please confirm the year built and the sprinklers in Akron."); await subs.addSampleReply(id, maya);
   await pipe.applySaved(id, actor); assert.equal((await subs.getRun(id))!.result.saved!.readAt, "2026-12-30T10:00:00.000Z");
   await subs.setFact(id, maya, "sprinklers", 3, "Partial", "The broker confirmed it in the reply");
+  const said = JSON.parse((await subs.getRecord(id)).events.at(-1)!.payload), now = (await subs.getRun(id))!.result; assert.match((await subs.getRecord(id)).events.at(-1)!.summary, said.before === said.after ? /^Confirmed sprinklers for Akron: Partial$/ : /^Changed/); assert.equal(!!said.confirmed, now.facts.find((f) => f.enteredBy)!.enteredBy!.confirmed ?? false);
   await assert.rejects(pipe.applySaved(id, actor), /no saved run/, "a saved run never overwrites a correction");
   await pipe.runPipeline(id, actor, false); await subs.passToUnderwriter(id, maya);
   await subs.decide(id, rob, "refer", "Akron is only partly protected until February.", await version());

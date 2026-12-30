@@ -92,7 +92,7 @@ export function figures(subs: ListRow[], rows: Row[], events: Ev[], now = new Da
   return {
     now, open, decided, week, late, held, value: total(open), answers, average, inTime, against, matched, deciders, outcomes, turned, notable, way, asked, replied, reply: mean(replied.map((a) => a.days)), brokers, policy, unread: decided.filter((r) => SHUT.read[1](r, NOBODY)), work, reads, points, withUnderwriters: open.filter(withUnderwriter),
     team: {
-      intake: { ...stage("intake"), values: values.length, matched: values.filter((f) => f.verified).length, changed: entered.filter((e) => e.by.previous !== undefined), added: entered.filter((e) => e.by.previous === undefined) },
+      intake: { ...stage("intake"), values: values.length, matched: values.filter((f) => f.verified).length, confirmed: entered.filter((e) => e.by.confirmed), changed: entered.filter((e) => e.by.previous !== undefined && !e.by.confirmed), added: entered.filter((e) => e.by.previous === undefined) },
       guide: { applied: all((x) => x.checks).length, flagged: all((x) => x.checks.filter((c) => c.result !== "pass")).length },
       verification: { ...stage("verification"), records: all((x) => x.records).length, findings: all((x) => x.findings).length }, risk: { ...stage("risk"), factors: all((x) => x.risk.factors).length },
       triage: { ...stage("triage"), suggestions: done.filter((x) => x.result.recommendation).length, overruled: done.filter((x) => x.result.recommendation?.adjusted).length },
