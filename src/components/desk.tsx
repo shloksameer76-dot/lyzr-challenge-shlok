@@ -14,9 +14,11 @@ export const openAdd = (files: File[] = []) => send("cr-add", files);
 export async function startRead(id: string, reread = false, saved = false): Promise<string | undefined> {
   try {
     // A long read is done in turns, because a server may only work for a few minutes at a time.
-    for (let turn = 0; turn < 6; turn++) {
-      const x = await fetch("/api/read", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, reread, saved }) }), said = await x.json().catch(() => ({}));
+    // A step that stopped because Gemini was busy is tried again, twice at most, while this page is open.
+    for (let turn = 0, tries = 0; turn < 6; turn++) {
+      const x = await fetch("/api/read", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, reread: reread && !tries, saved, again: tries > 0 }) }), said = await x.json().catch(() => ({}));
       if (x.status === 504) return; // its server ran out of time, and the page carries it on
+      if (said.again && tries < 2) { tries++; say(`Gemini was busy, so that step is tried again in a few seconds. Finished steps are kept.`); await new Promise((r) => setTimeout(r, tries * 5000)); continue; }
       if (!x.ok) return said.error ?? "The read did not finish. Try again.";
       if (said.note) say(said.note);
       if (!said.more) return;

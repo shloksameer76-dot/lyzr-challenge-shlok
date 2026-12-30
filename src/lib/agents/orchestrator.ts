@@ -6,16 +6,16 @@
 import { randomUUID } from "node:crypto";
 import { q, tx } from "../db";
 import { EMPTY_RESULT, isClosed, type AgentName, type RunResult, type StageInfo } from "../domain";
-import { GUIDELINE_VERSION, applyGuidelines, bestFact } from "../guidelines";
+import { GUIDELINE_VERSION, LEGAL, applyGuidelines, bestFact } from "../guidelines";
 import { verifyAmount } from "../documents";
 import { plainResult } from "../words";
 import { keepEarlier } from "./keep";
 import { letter } from "./letter";
-import { NoKeyError, explain, sampleMode, waits } from "../gemini";
+import { NoKeyError, explain, passing, sampleMode, waits } from "../gemini";
 import { QuotaError } from "../limits";
 import { SYSTEM, append, type Actor } from "../record";
 import { findSaved, writeSaved } from "../saved-runs";
-import { LimitError, UserError, getDocs, getRun, repliedIn, runState, unreadable, getSubmission, type Run } from "../submissions";
+import { BusyError, LimitError, UserError, getDocs, getRun, repliedIn, runState, unreadable, getSubmission, type Run } from "../submissions";
 import { INTAKE_PROMPT, intakeAgent } from "./intake";
 import { RISK_PROMPT, riskAgent } from "./risk";
 import { promptHash } from "./shared";
@@ -66,7 +66,7 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
     result = { ...result, ...patch, stages: [...result.stages, info] };
     await tx(async (t) => {
       const mine = await t("update runs set result = $2, stage = coalesce($3, stage), note = null, beat = now() where id = $1 and status = 'running' and holder = $4 returning id", [run.id, JSON.stringify(result), next, me]);
-      if (!mine.length) throw new Error("This read was replaced by a newer one.");
+      if (!mine.length) throw new Replaced();
       await t("insert into prompts (hash, stage, body) values ($1,$2,$3) on conflict do nothing", [info.promptHash, info.name, PROMPT[info.name]]);
       await append(t, submissionId, agent(info.name), "agent_finished", summary, { version: run.version, run: info, output: patch });
     });
@@ -131,16 +131,20 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
   beat.unref();
   try { await waits.run(note, work); if (process.env.SAVE_READS && !process.env.VERCEL) await keepRead(submissionId); return "done"; } catch (e) {
     if (e instanceof HandOver) { await q("update runs set beat = to_timestamp(0), holder = null where id = $1 and holder = $2", [run.id, me]); return "more"; }
+    // Someone chose the saved run while this one was still going. That one stands.
+    if (e instanceof Replaced) return "done";
     console.error(`Read of ${submissionId} failed at ${stage}:`, e);
-    const said = explain(e);
-    await tx(async (t) => {
+    const said = explain(e), stands = await tx(async (t) => {
       const mine = await t("update runs set status = 'failed', error = $2, note = null, finished_at = now() where id = $1 and status = 'running' and holder = $3 returning id", [run.id, said, me]);
       if (mine.length) await append(t, submissionId, SYSTEM, "read_failed", "The read did not finish", { version: run.version, stage, error: String((e as Error)?.message ?? e).slice(0, 500) });
+      return mine.length > 0;
     });
-    throw e instanceof QuotaError || (e as { status?: number })?.status === 429 ? new LimitError(said) : new UserError(said);
+    if (!stands) return "done";
+    throw e instanceof QuotaError || (e as { status?: number })?.status === 429 ? new LimitError(said) : passing(e) ? new BusyError(said) : new UserError(said);
   } finally { clearInterval(beat); }
 }
 class HandOver extends Error {}
+class Replaced extends Error { constructor() { super("This read was replaced by a newer one."); } }
 /** On a laptop with SAVE_READS=1, every finished read is kept in samples/saved-runs, as npm run save-runs does for the samples. Only for the fictional files. */
 async function keepRead(submissionId: string) {
   const run = (await getRun(submissionId))!, { saved: _, ...result } = run.result, s = (await getSubmission(submissionId))!, docs = (await getDocs(submissionId)).map(({ ref, filename, sha256 }) => ({ ref, filename, sha256 }));
@@ -187,7 +191,7 @@ export async function savedFor(submissionId: string) {
   return findSaved(await getDocs(submissionId));
 }
 /** Uses a saved run in place of a live one. The appetite guide is applied again today, and the record says what was used. */
-export async function applySaved(submissionId: string, by: Actor) {
+export async function applySaved(submissionId: string, by: Actor, inPlace = false) {
   const saved = await savedFor(submissionId);
   if (!saved) throw new UserError("There is no saved run of these documents.");
   await nameIt(submissionId, saved.result.facts);
@@ -203,8 +207,8 @@ export async function applySaved(submissionId: string, by: Actor) {
     const [s] = await t<{ status: any }>("select status from submissions where id = $1 for update", [submissionId]);
     if (!s || isClosed(s.status)) throw new UserError("This submission has been decided. It can no longer be changed.");
     const [last] = await t<Run>(`select *, ${runState} from runs where submission_id = $1 order by version desc limit 1`, [submissionId]);
-    if (last?.status === "running" && !last.quiet) throw new UserError("The agents are already reading this file.");
-    if (last?.status === "running") await t("update runs set status = 'failed', error = 'Reading stopped before it finished.', finished_at = now() where id = $1", [last.id]);
+    if (last?.status === "running" && !last.quiet && !inPlace) throw new UserError("The agents are already reading this file.");
+    if (last?.status === "running") await t("update runs set status = 'failed', error = $2, note = null, finished_at = now() where id = $1", [last.id, inPlace ? "Stopped, to use a saved run instead." : "Reading stopped before it finished."]);
     for (const p of saved.prompts) await t("insert into prompts (hash, stage, body) values ($1,$2,$3) on conflict do nothing", [p.hash, p.stage, p.body]);
     const version = (last?.version ?? 0) + 1;
     await t("insert into runs (id, submission_id, version, status, result, finished_at) values ($1,$2,$3,'done',$4,now())", [randomUUID(), submissionId, version, JSON.stringify(result)]);
@@ -215,7 +219,7 @@ export async function applySaved(submissionId: string, by: Actor) {
 
 export const NO_KEY = "There is no Gemini key yet, so nothing has been read. Your files are stored. Add the key, then try again.";
 /** A submission added without a name takes it from the documents, as soon as they have been read. */
-const nameIt = async (id: string, facts: RunResult["facts"]) => { const n = bestFact(facts, "insured_name")?.value.replace(/,?\s+(inc|llc|l\.l\.c|ltd|lp|llp|corp|corporation)\.?$/i, "").trim(); if (n) await q("update submissions set insured = $2 where id = $1 and insured = ''", [id, n]); };
+const nameIt = async (id: string, facts: RunResult["facts"]) => { const n = bestFact(facts, "insured_name")?.value.replace(LEGAL, "").trim(); if (n) await q("update submissions set insured = $2 where id = $1 and insured = ''", [id, n]); };
 const LOOKUP: Record<string, (i: any) => string> = {
   search_policy_system: (i) => `Searched the policy system for ${i.name || i.address}`,
   get_broker: (i) => `Looked up the broker ${i.name}`,

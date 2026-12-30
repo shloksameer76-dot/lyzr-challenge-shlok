@@ -57,10 +57,10 @@ export function AskPage({ chat, first, about: from, draft, past, files, ideas }:
     if (left?.question && !first.length) { setAbout(left.about); void run.current(left.question, [], left.about); } else box.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => { if (turns[0]) document.title = `${turns[0].q} | CaseReady`; }, [turns]);
+  useEffect(() => { if (turns[0]) document.title = `Intelligence: ${turns[0].q} | CaseReady`; }, [turns]);
   const n = turns.length;
   useEffect(() => { if (n > 1) end.current?.scrollIntoView({ block: "end" }); }, [n, busy]);
-  return <main className="pg askp" id="main"><div className="in"><div className="ask2"><section><h1>Answers</h1>
+  return <main className="pg askp" id="main"><div className="in"><div className="ask2"><section><h1>Intelligence</h1>
     <p className="mut">{file ? <>Asked from <Link className="src" href={`/submissions/${file.id}`}>{file.name}</Link>. </> : ""}The Intelligence agent reads your files and records to answer. It can’t change anything.</p>
     {!n && <div className="ideas">{ideas.map((x) => <button key={x} className="ch" onClick={() => void ask(x)}>{x}</button>)}</div>}
     {turns.map((t, i) => <article className="turn" key={i}><h2>{t.q}</h2>
@@ -72,12 +72,14 @@ export function AskPage({ chat, first, about: from, draft, past, files, ideas }:
     <aside><div className="hh"><h2>Your questions</h2>{n > 0 && <Link className="src sm" href="/ask">New question</Link>}</div>{past.length ? <ul className="pastq">{past.map((x) => <li key={x.chat}><Link href={`/ask?c=${x.chat}`} className={x.chat === mine ? "on" : ""} aria-current={x.chat === mine ? "page" : undefined}><span>{x.question}</span><span className="mut sm">{when(x.at)}{x.more ? `, ${x.more} more` : ""}</span></Link></li>)}</ul> : <p className="mut sm">The questions you ask on this desk are kept here.</p>}</aside></div></div></main>;
 }
 
-/** What is being checked while someone waits, and for how long. */
+const WORDS = ["Thinking", "Computing", "Reading closely", "Weighing the facts", "Cross-checking", "Connecting the lines"];
+/** A word that changes while someone waits. Under it stands what is really being checked, which is all that a screen reader hears. */
 function Doing({ notes }: { notes: string[] }) {
   const [secs, setSecs] = useState(0);
   useEffect(() => { const t = setInterval(() => setSecs((n) => n + 1), 1000); return () => clearInterval(t); }, []);
   const now = notes.at(-1) ?? "Checking today’s desk";
-  return <ul className="doing" role="status">{notes.slice(0, -1).map((n, i) => <li key={i} className="mut"><Ic n="circle-check" s={13} />{n}</li>)}<li><Ic n="loader" s={13} /><span className="pulse">{now}</span><span className="mut sm">{secs > 2 ? `${secs}s` : ""}</span></li></ul>;
+  const word = WORDS[Math.floor(secs / 2) % WORDS.length];
+  return <div className="wait2"><p className="word" aria-hidden="true"><Ai flush /><span key={word}>{word}…</span><span className="mut sm">{secs > 2 ? `${secs}s` : ""}</span></p><ul className="doing" role="status">{notes.slice(0, -1).map((n, i) => <li key={i} className="mut"><Ic n="circle-check" s={13} />{n}</li>)}<li className="mut"><Ic n="loader" s={13} />{now}</li></ul></div>;
 }
 
 /** The question bar on Intelligence, with questions that fit what is on the desk today. */

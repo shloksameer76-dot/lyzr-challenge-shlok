@@ -47,3 +47,31 @@ test("the broker is only asked what the guide needs", async () => {
   const { completeQuestions } = await import("../src/lib/agents/letter"), r = (await subs.getRun(await add()))!.result, extra = { question: "What safety measures have been taken in the taproom to prevent slip and fall accidents?", why: "", blocks_decision: false }, kept = (x: typeof r) => completeQuestions([extra], x, []).some((q) => /taproom/.test(q.question));
   assert.equal(kept(r), false); assert.equal(kept({ ...r, losses: [1, 2, 3].map((n) => ({ ...r.losses[0], id: `L${n}`, line_of_business: "General liability" })) }), true, "three liability claims are a pattern the guide asks about");
 });
+test("while something is missing the broker is asked first, whatever Triage says and even beside a rule that refers", async () => {
+  const { holdToRules } = await import("../src/lib/agents/triage"), { letter } = await import("../src/lib/agents/letter"), r = (await subs.getRun(await add()))!.result, results = r.checks.filter((c) => c.result !== "pass").map((c) => `${c.id} ${c.result}`);
+  assert.deepEqual(results, ["G-01 missing", "G-03 refer", "G-12 conflict"]); assert.deepEqual(guide.allowedActions(r.checks, r.findings), ["ask_broker"]);
+  const held = holdToRules({ ...r.recommendation!, action: "refer", questions: [] }, r.checks, r.findings, r.facts, r), text = letter(held, "Alder Creek", "Nadia Osei").body;
+  assert.equal(held.action, "ask_broker"); assert.equal(held.adjusted!.from, "refer"); assert.match(text, /roof/); assert.match(text, /Which is right\?/);
+  assert.deepEqual(guide.allowedActions([...r.checks, { ...r.checks[0], id: "G-05", result: "decline" }]), ["decline"], "a decline still comes first");
+  // A panel report nobody could match is asked about too, though the guide does not always need it.
+  const odd = [...r.facts, { ...r.facts[0], id: "F90", key: "insulated_panels" as const, location: 0, value: "Yes", norm: "yes", verified: false }], all = holdToRules({ ...r.recommendation!, action: "refer", questions: [] }, guide.applyGuidelines({ ...r, facts: odd, today: new Date() }), [], odd, r); assert.ok(all.questions.some((q) => /panels/.test(q.question)), all.questions.map((q) => q.question).join());
+});
+test("a person can go another way than the agents suggest, and the record says so", async () => {
+  const last = async (id: string) => { const e = (await subs.getRecord(id)).events.at(-1)!; return { summary: e.summary, p: JSON.parse(e.payload) }; }, a = await add(); await subs.passToUnderwriter(a, maya);
+  assert.match((await last(a)).summary, /The agents suggested asking the broker first$/); assert.equal((await last(a)).p.differs, true);
+  const b = await asked(); assert.equal((await last(b)).p.differs, undefined); await subs.useSampleReply(b, maya); await pipe.applySaved(b, actor); await subs.askBroker(b, maya, "One more thing", "Could you send photos of the rack storage area?");
+  assert.match((await last(b)).summary, /The agents suggested: refer$/); assert.equal((await last(b)).p.suggested, "refer");
+});
+test("a file is named after the legal name, not the short one in the email", async () => {
+  const f = (value: string, doc: string) => ({ id: doc, key: "insured_name" as const, location: 0, value, norm: value, doc, line: 1, quote: value, verified: true });
+  assert.equal(guide.bestFact([f("Alder Creek Brewing", "D0"), f("Alder Creek Brewing Company LLC", "D1")], "insured_name")!.value, "Alder Creek Brewing Company LLC");
+});
+test("a saved run can take the place of a read that is still going, and a step that stopped is tried again twice", async () => {
+  const db = await import("../src/lib/db"), id = await add(), run = (status: string) => db.q("insert into runs (id, submission_id, version, status, stage, result, finished_at) select $1, $2, max(version) + 1, $3, 'risk', (array_agg(result))[1], case when $3 = 'failed' then now() end from runs where submission_id = $2", [`${id}${Math.random()}`, id, status]);
+  assert.equal(await subs.mayTryAgain(id), false); await run("failed"); assert.equal(await subs.mayTryAgain(id), true); await run("failed"); assert.equal(await subs.mayTryAgain(id), true); await run("failed"); assert.equal(await subs.mayTryAgain(id), false);
+  await run("running"); await assert.rejects(pipe.applySaved(id, actor), /already reading/); await pipe.applySaved(id, actor, true); assert.equal((await subs.getRun(id))!.status, "done");
+});
+test("a server that is already open brings its tables up to date when the code changes", async () => {
+  const db = await import("../src/lib/db"), g = globalThis as unknown as { __db: { version: string; ready: unknown } }; await db.q("select 1");
+  await db.q("alter table documents rename column aside to aside_before"); g.__db.version = "an older version"; await subs.getDocs((await db.q<{ id: string }>("select id from submissions limit 1"))[0].id);
+});

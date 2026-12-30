@@ -2,9 +2,9 @@
  * The letter that asks the broker for what is missing. Triage writes the questions. Code makes sure none is left out,
  * drops what the appetite guide does not need, takes out anything that accuses or gives away our own records, and sets the letter out the same way each time.
  */
-import { FACTS, type Check, type Fact, type FactKey, type Finding, type Loss, type Question, type Recommendation } from "../domain";
+import { FACTS, FACT_KEYS, type Check, type Fact, type FactKey, type Finding, type Loss, type Question, type Recommendation } from "../domain";
 import { cap, list } from "../format";
-import { answeredBy, conflictsIn, locationsOf, missingFacts } from "../guidelines";
+import { answeredBy, conflictsIn, locationsOf, missingFacts, usable } from "../guidelines";
 import { placeName } from "../schedule";
 
 const ASKS: Record<FactKey, [RegExp, string]> = {
@@ -27,9 +27,11 @@ export function needed({ facts, checks, losses = [], replied }: State, findings:
   const about = (q: string, k: FactKey, l: number) => ASKS[k][0].test(q) && (!l || !several || names(l).some((n) => q.includes(n)) || new RegExp(`location ${l}\\b`).test(q) || /\b(each|every|all|both)\b/.test(q));
   const at = (l: number) => (l && several ? ` for ${address(l).split(",").slice(0, 2).join(",").trim() || placeName(facts, l)}` : "");
   const missing = missingFacts(facts).filter((m) => m.key !== "loss_run_valued");
-  for (const l of [...new Set(missing.map((m) => m.location))]) for (const m of missing.filter((x) => x.location === l)) out.push({ met: (q) => about(q, m.key, l), question: `Could you give us ${ASKS[m.key][1]}${at(l)}?`, why: "It is needed before a quote.", part: ASKS[m.key][1], where: at(l) });
+  for (const l of [...new Set(missing.map((m) => m.location))]) for (const m of missing.filter((x) => x.location === l)) out.push({ met: (q) => about(q, m.key, l), question: `Could you tell us ${ASKS[m.key][1]}${at(l)}?`, why: "It is needed before a quote.", part: ASKS[m.key][1], where: at(l) });
   // What the broker has answered is for a person to settle, not for another email.
   for (const c of conflictsIn(facts)) if (!answeredBy(c, replied)) out.push({ met: (q) => about(q, c.key, c.location), question: `The documents differ on ${ASKS[c.key][1]}${at(c.location)}. ${list([...new Map(c.facts.map((f) => [f.doc, `${f.doc} says ${answer(f)}`])).values()])}. Which is right?`, why: "The documents disagree.", both: (q) => c.facts.every((f) => gives(q, f)) && names2(q, c.facts) });
+  // A value outside the usual list that code could not find in a document is not known either.
+  for (const key of FACT_KEYS) if (!FACTS[key].required) for (const l of FACTS[key].perLocation ? locationsOf(facts) : [0]) { const all = facts.filter((f) => f.key === key && f.location === l); if (all.length && !all.some(usable)) out.push({ met: (q) => about(q, key, l), question: `Could you tell us ${ASKS[key][1]}${at(l)}?`, why: "It has to be confirmed before a quote.", part: ASKS[key][1], where: at(l) }); }
   if (checks.some((c) => c.id === "G-07" && c.result === "missing")) out.push({ met: (q) => ASKS.loss_run_valued[0].test(q) || /\bloss(es)?\b.*(year|run)|years of .*(loss|claim)/.test(q), question: "Could you send a loss run that covers the last five years and is dated within the last 90 days?", why: "The claims history is too short or too old." });
   const unread = checks.flatMap((c) => (c.id === "G-01" ? (/^Could not be read: (.+)\.$/.exec(c.detail)?.[1].split(", ") ?? []) : []));
   for (const u of unread) out.push({ met: (q) => q.includes(u.toLowerCase()) || /could not (be )?(read|open)|new copy|resend|readable/.test(q), question: `We could not open ${u}. Could you send it again?`, why: "It has to be read before a quote." });
@@ -74,7 +76,7 @@ export function completeQuestions(questions: Question[], state: State, findings:
   for (const n of open) {
     if (n.part === undefined) { out.push({ question: n.question, why: n.why, blocks_decision: true }); continue; }
     if (seen.has(n.where!)) continue;
-    seen.add(n.where!); out.push({ question: `Could you give us ${list(open.filter((x) => x.where === n.where && x.part).map((x) => x.part!))}${n.where}?`, why: n.why, blocks_decision: true });
+    seen.add(n.where!); out.push({ question: `Could you tell us ${list(open.filter((x) => x.where === n.where && x.part).map((x) => x.part!))}${n.where}?`, why: n.why, blocks_decision: true });
   }
   return out;
 }

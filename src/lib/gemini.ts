@@ -21,7 +21,7 @@ const MAX_LOOKUPS = 6, RETRY_MS = 4_000, ROUND_MS = 20_000;
  * How long one request may take. A slow model is left for the next one, not asked again, and the last model left gets a little longer.
  * After WRAP_MS an agent looks nothing more up and is not sent back to improve its answer. After AGENT_MS no other model is tried.
  */
-const SLOW_MS = 25_000, LAST_MS = 40_000, WRAP_MS = 45_000, AGENT_MS = 90_000;
+const SLOW_MS = 20_000, LAST_MS = 35_000, WRAP_MS = 45_000, AGENT_MS = 90_000;
 /** After this the person is told that it is Gemini they are waiting for. */
 const SAY_SLOW_MS = 12_000;
 
@@ -72,6 +72,8 @@ const tooSlow = (e: unknown) => statusOf(e) === undefined && /time(d )?out/i.tes
 /** Worth another try: rate limits, server faults and dropped connections. A bad request or a bad key is not. */
 const canRetry = (e: unknown) => { const s = statusOf(e); return !(e instanceof QuotaError) && (s === 429 || (s !== undefined && s >= 500) || tooSlow(e) || /network|connection|fetch failed/i.test(String((e as Error)?.name) + String((e as Error)?.message))); };
 const waitFor = (e: unknown) => { const said = /retry in ([\d.]+)s/i.exec(String((e as Error)?.message))?.[1]; return Math.min(said ? Number(said) * 1000 + 500 : RETRY_MS * (0.8 + Math.random() * 0.4), 60_000); };
+/** True when the same step may well work in a moment, so the page tries it again by itself. */
+export const passing = (e: unknown) => e instanceof AnswerError || (canRetry(e) && !usedUp(e));
 /** Waiting a few seconds does not help once a whole day's quota is used. */
 const usedUp = (e: unknown) => statusOf(e) === 429 && /per ?day/i.test(String((e as Error)?.message));
 

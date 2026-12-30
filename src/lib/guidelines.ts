@@ -29,6 +29,7 @@ export const GUIDELINES: { id: string; title: string; text: string }[] = [
 const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
 const num = (f?: Fact) => (f && f.norm !== "" && Number.isFinite(Number(f.norm)) ? Number(f.norm) : undefined);
 
+export const LEGAL = /,?\s+(inc|llc|l\.l\.c|ltd|lp|llp|corp|corporation)\.?$/i;
 /** Whole-business facts sit at location 0. Everything else sits at 1, 2, 3... */
 export function locationsOf(facts: Fact[]): number[] {
   const s = new Set(facts.filter((f) => f.location > 0).map((f) => f.location));
@@ -38,6 +39,8 @@ export const factsFor = (facts: Fact[], key: FactKey, location = 0) => facts.fil
 /** The fact to rely on: one a person entered, otherwise the first one the documents support. */
 export const bestFact = (facts: Fact[], key: FactKey, location = 0) => {
   const all = factsFor(facts, key, location);
+  // An email uses the short name of a business. The legal name is the one with its form behind it, wherever it stands.
+  if (key === "insured_name") all.sort((a, b) => Number(LEGAL.test(b.value)) - Number(LEGAL.test(a.value)));
   return all.find((f) => f.enteredBy) ?? all.find((f) => f.verified) ?? all[0];
 };
 const comparable = (key: FactKey) => FACTS[key].type !== "text";
@@ -171,14 +174,14 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
 const FOUND_BY_AGENT = ["G-13", "G-14", "G-15"];
 /**
  * What the agents may suggest. The guide settles this wherever it is clear, and the agent chooses only where it is not.
- * A decline in the guide is a decline. Asking the broker first needs something the guide calls missing, contradictory or in need of an answer.
+ * A decline in the guide is a decline. While anything is missing, or contradictory and not yet answered, the broker is asked first, even when another rule says refer. Asking the broker first needs something the guide calls missing, contradictory or in need of an answer.
  * A contradiction the broker has already answered is for a person to settle, so the broker is not asked again.
  * This limits the agents. A person can still refer, ask or decline as they see fit.
  */
 export function allowedActions(checks: Check[], findings: Finding[] = []): Action[] {
   const has = (r: Check["result"]) => checks.some((c) => c.result === r && !c.answered);
   if (has("decline")) return ["decline"];
-  if (has("missing") || has("conflict")) return ["ask_broker", "refer"];
+  if (has("missing") || has("conflict")) return ["ask_broker"];
   const found = findings.some((f) => f.sources.some((x) => x === "G-13" || (f.severity !== "info" && FOUND_BY_AGENT.includes(x))));
   if (found) return ["refer", "ask_broker"];
   if (has("refer") || checks.some((c) => c.answered)) return ["refer"];

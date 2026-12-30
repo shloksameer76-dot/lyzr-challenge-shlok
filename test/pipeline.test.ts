@@ -351,7 +351,7 @@ test("a blank that was filled in is not a contradiction", async () => {
 test("a slow model is left at once, and an agent does not go on for ever", async () => {
   const { z } = await import("zod"), none = async () => {}, call = { system: "s", user: "u", output: z.object({ ok: z.boolean() }) }, asked: string[] = []; gem.rested();
   const slow = Object.assign(new Error("Request timed out"), { name: "APIConnectionTimeoutError" });
-  const r = await gem.runAgent(call, async (q: any, ms) => { asked.push(q.model); assert.equal(ms, asked.length < 3 ? 25_000 : 40_000, "the last model left gets longer"); if (asked.length < 3) throw slow; return { status: "completed", output_text: '{"ok":true}', steps: [], model: q.model } as any; }, none, none);
+  const r = await gem.runAgent(call, async (q: any, ms) => { asked.push(q.model); assert.equal(ms, asked.length < 3 ? 20_000 : 35_000, "the last model left gets longer"); if (asked.length < 3) throw slow; return { status: "completed", output_text: '{"ok":true}', steps: [], model: q.model } as any; }, none, none);
   assert.deepEqual([asked.length, new Set(asked).size, r.data.ok], [3, 3, true]);
   gem.rested(); const now = Date.now; let clock = now(), n = 0;
   try { Date.now = () => clock; await assert.rejects(gem.runAgent(call, async () => { n++; clock += 50_000; throw slow; }, none, none), /timed out/); } finally { Date.now = now; gem.rested(); }

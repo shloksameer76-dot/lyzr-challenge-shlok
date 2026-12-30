@@ -1,7 +1,7 @@
 import { currentUser } from "@/lib/auth";
 import { MAY_PREPARE } from "@/lib/domain";
 import { SYSTEM, asActor } from "@/lib/record";
-import { LimitError, UserError, getRun, getSubmission, stageSample } from "@/lib/submissions";
+import { BusyError, LimitError, UserError, getRun, mayTryAgain, getSubmission, stageSample } from "@/lib/submissions";
 import { NoKeyError, sampleMode } from "@/lib/gemini";
 import { QuotaError, takeShare } from "@/lib/limits";
 import { applySaved, couldNotStart, runPipeline, savedFor } from "@/lib/agents/orchestrator";
@@ -10,7 +10,7 @@ import { longDate } from "@/lib/schedule";
 export const maxDuration = 300;
 /** Runs the agents on one submission. The work carries on if the person closes the page. { more } means the page should ask again for the rest. */
 export async function POST(req: Request) {
-  const { id, reread, saved } = await req.json().catch(() => ({}));
+  const { id, reread, saved, again } = await req.json().catch(() => ({}));
   if (typeof id !== "string") return Response.json({ error: "Unknown submission." }, { status: 400 });
   const user = await currentUser();
   if (!user) return Response.json({ error: "Your session ended. Choose who you are again." }, { status: 401 });
@@ -22,9 +22,10 @@ export async function POST(req: Request) {
   const by = setup ? SYSTEM : asActor(user);
   try {
     // Without a key a saved run of the same files is used where there is one. With a key it is only used when a person asks for it, or when the free limit is gone.
-    if (saved === true || (sampleMode() && (await savedFor(id)))) await applySaved(id, by);
+    if (saved === true || (sampleMode() && (await savedFor(id)))) await applySaved(id, by, saved === true);
     else {
-      if (!going && !sampleMode()) await takeShare("read");
+      // A step that stopped because Gemini was busy is tried again without counting as another read.
+      if (!going && !sampleMode() && !(again === true && (await mayTryAgain(id)))) await takeShare("read");
       if ((await runPipeline(id, by, reread === true)) === "more") return Response.json({ more: true });
     }
     if (s.sample && (await getRun(id))?.version === 1) await stageSample(id);
@@ -38,6 +39,7 @@ export async function POST(req: Request) {
       await couldNotStart(id, e.message);
       return Response.json({ error: e.message, limit: true }, { status: 429 });
     }
+    if (e instanceof BusyError) return Response.json({ error: e.message, again: await mayTryAgain(id) }, { status: 503 });
     if (e instanceof NoKeyError) return Response.json({ error: e.message }, { status: 409 });
     if (!(e instanceof UserError)) console.error(e);
     return Response.json({ error: e instanceof UserError ? e.message : "The read did not finish. Try again." }, { status: 422 });

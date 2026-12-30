@@ -25,6 +25,14 @@ export type Upload = { filename: string; bytes: Buffer };
 export class UserError extends Error {}
 /** The agents cannot be used for now: a limit for the day has been reached, here or at Google. */
 export class LimitError extends UserError {}
+/** Gemini was busy or slow. The same step may well work in a moment. */
+export class BusyError extends UserError {}
+/** A page may try a step that stopped again this many times, without it counting as a new read. */
+export const TRIES = 2;
+export async function mayTryAgain(id: string) {
+  const rows = await q<{ status: string; recent: boolean }>("select status, finished_at > now() - interval '3 minutes' as recent from runs where submission_id = $1 order by version desc limit $2", [id, TRIES + 1]), at = rows.findIndex((r) => r.status !== "failed" || !r.recent), failed = at < 0 ? rows.length : at;
+  return failed > 0 && failed <= TRIES;
+}
 /** A read that has said nothing for this long has lost its server. It is carried on, but not for ever. */
 export const QUIET = "coalesce(beat, started_at) < now() - interval '45 seconds'", MOST = 6;
 export const runState = `status, (status = 'running' and ${QUIET}) as quiet, (status = 'running' and ${QUIET} and resumed >= ${MOST}) as expired`;
@@ -354,10 +362,10 @@ export async function passToUnderwriter(id: string, user: User) {
   await tx(async (t) => {
     const { s, r } = await lock(t, id);
     open(s);
-    const run = settled(r);
+    const run = settled(r), skipped = run.result.recommendation!.action === "ask_broker";
     if (s.status !== "review" && s.status !== "broker") throw new UserError("This submission is already with an underwriter.");
     await t("update submissions set status = 'underwriter' where id = $1", [id]);
-    await append(t, id, asActor(user), "passed_on", `Checked the details and passed it to ${USERS.find((u) => u.role === "underwriter")!.name}`, { version: run.version });
+    await append(t, id, asActor(user), "passed_on", `Checked the details and passed it to ${USERS.find((u) => u.role === "underwriter")!.name}${skipped ? ". The agents suggested asking the broker first" : ""}`, { version: run.version, ...(skipped ? { suggested: "ask_broker", differs: true } : {}) });
   });
 }
 /** Undoes a pass, for as long as nobody has decided. */
@@ -399,8 +407,8 @@ export async function askBroker(id: string, user: User, subject: string, body: s
     open(s);
     if (!r || r.status === "running") throw new UserError("The first read has not finished. Try again when it has.");
     await t("update submissions set status = 'broker', first_response_at = coalesce(first_response_at, now()) where id = $1", [id]);
-    const draft = r.result.recommendation?.broker_email;
-    await append(t, id, asActor(user), "broker_asked", `Asked ${s.contact} at ${s.broker} for more information`, { to: s.email, ...m, edited: !draft || draft.body.trim() !== m.body || draft.subject.trim() !== m.subject, delivery: "stand-in, no email left the product" });
+    const draft = r.result.recommendation?.broker_email, act = r.status === "done" && !r.stale ? r.result.recommendation?.action : undefined, against = act !== "ask_broker" ? act : undefined;
+    await append(t, id, asActor(user), "broker_asked", `Asked ${s.contact} at ${s.broker} for more information${against ? `. The agents suggested: ${ACTION_LABEL[against].toLowerCase()}` : ""}`, { ...(against ? { suggested: against, differs: true } : {}), to: s.email, ...m, edited: !draft || draft.body.trim() !== m.body || draft.subject.trim() !== m.subject, delivery: "stand-in, no email left the product" });
   });
 }
 

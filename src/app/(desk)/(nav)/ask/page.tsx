@@ -7,7 +7,7 @@ import { getDesk, getFigures } from "@/lib/desk";
 type Params = { searchParams: Promise<{ c?: string; q?: string }> };
 const idOf = (c: unknown) => (typeof c === "string" && /^[\da-f-]{36}$/.test(c) ? c : null);
 /** The tab is named after the question, so several can be told apart. */
-export async function generateMetadata({ searchParams }: Params) { const user = await currentUser(), chat = idOf((await searchParams).c); return { title: (user && chat && (await openChat(user.name, chat)).turns[0]?.q) || "Answers" }; }
+export async function generateMetadata({ searchParams }: Params) { const user = await currentUser(), chat = idOf((await searchParams).c); const first = user && chat && (await openChat(user.name, chat)).turns[0]?.q; return { title: first ? `Intelligence: ${first}` : "Intelligence" }; }
 /** Questions to the Intelligence agent. Each set of questions has its own address, and only the person who asked can open it. */
 export default async function Page({ searchParams }: Params) {
   const user = await requireUser(), { c, q } = await searchParams, chat = idOf(c);

@@ -23,7 +23,9 @@ export default async function Page({ params, searchParams }: Params) {
   const user = await requireUser(), { id } = await params, { tab, src, send } = await searchParams, desk = await getDesk(), s = desk.subs.find((x) => x.id === id);
   if (!s) notFound();
   const [docs, run, record, aside] = await Promise.all([getDocs(id), getRun(id), getRecord(id), getAside(id)]), result = run?.result ?? null, facts = result?.facts ?? [], row = toRow(s, desk.subs, desk.now);
-  const saved = !run || run.status === "failed" ? await savedFor(id) : undefined;
+  // Nobody has to watch a slow read when there is a finished one of the same files.
+  const slow = run?.status === "running" && Date.now() - +new Date(run.started_at) > 20_000;
+  const saved = !run || run.status === "failed" || slow ? await savedFor(id) : undefined;
   const p = record.events.map((e) => ({ ...e, p: JSON.parse(e.payload) })), name = (ref: string) => tabName(docs.find((d) => d.ref === ref)?.filename ?? ref, row.first);
   const known = new Set((result?.records ?? []).map((r) => r.ref));
   const hazards = facts.filter((f) => f.key === "address").flatMap((f) => { const h = hazardFor(f.value); return h && !known.has(h.ref) && known.add(h.ref) ? [{ ref: h.ref, kind: "hazard" as const, title: h.address, body: `Flood zone ${h.flood_zone}. Fire protection class ${h.fire_protection_class}, where 1 is best and 10 is worst.` }] : []; });

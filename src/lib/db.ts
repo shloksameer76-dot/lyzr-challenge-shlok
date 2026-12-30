@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import { createHash } from "node:crypto";
 
 export type Q = <T = Record<string, any>>(sql: string, params?: unknown[]) => Promise<T[]>;
-type Store = { q: Q; tx: <T>(fn: (q: Q) => Promise<T>) => Promise<T> };
+type Store = { q: Q; tx: <T>(fn: (q: Q) => Promise<T>) => Promise<T>; /** Brings the tables up to this version of the code. */ setUp: (schema: string, version: string) => Promise<void> };
 
 const SCHEMA = `
 create table if not exists submissions (
@@ -83,28 +83,41 @@ async function connect(): Promise<Store> {
         try { await c.query("begin"); const r = await fn(run(c as any)); await c.query("commit"); return r; }
         catch (e) { await c.query("rollback").catch(() => {}); throw e; } finally { c.release(); }
       },
+      // The lock stops two cold starts from creating the tables at the same moment.
+      setUp: async (schema, version) => {
+        const c = await pool.connect();
+        try {
+          await c.query("begin"); await c.query("select pg_advisory_xact_lock(727001)");
+          await c.query("create table if not exists schema_versions (version text primary key, at timestamptz not null default now())");
+          if (!(await c.query("select 1 from schema_versions where version = $1", [version])).rowCount) { await c.query(schema); await c.query("insert into schema_versions (version) values ($1)", [version]); }
+          await c.query("commit");
+        } catch (e) { await c.query("rollback").catch(() => {}); throw e; } finally { c.release(); }
+      },
     };
-    // The lock stops two cold starts from creating the tables at the same moment.
-    const c = await pool.connect();
-    try { await c.query("begin"); await c.query("select pg_advisory_xact_lock(727001)");
-      await c.query("create table if not exists schema_versions (version text primary key, at timestamptz not null default now())");
-      if (!(await c.query("select 1 from schema_versions where version = $1", [VERSION])).rowCount) { await c.query(SCHEMA); await c.query("insert into schema_versions (version) values ($1)", [VERSION]); }
-      await c.query("commit"); }
-    catch (e) { await c.query("rollback").catch(() => {}); throw e; } finally { c.release(); }
     return store;
   }
   if (process.env.VERCEL) throw new Error("DATABASE_URL is not set. Add a Postgres database to this project.");
   const { PGlite } = await import("@electric-sql/pglite");
   const dir = process.env.PGLITE_DIR ?? ".data";
   const db: PGlite = dir === "memory" ? new PGlite() : new PGlite(dir);
-  await db.exec(SCHEMA);
   return {
     q: async (sql, params) => (await db.query(sql, params as any[])).rows as any,
     tx: (fn) => db.transaction((t) => fn(async (sql, params) => (await t.query(sql, params as any[])).rows as any)) as any,
+    setUp: async (schema) => { await db.exec(schema); },
   };
 }
 
-const g = globalThis as unknown as { __store?: Promise<Store> };
-const store = () => (g.__store ??= connect().catch((e) => { g.__store = undefined; throw e; }));
+/**
+ * One connection for each server. On a laptop the code can change under a running server, which keeps its connection,
+ * so the tables are brought up to date whenever the code asks for another version than the one that is ready.
+ */
+const g = globalThis as unknown as { __db?: { open?: Promise<Store>; ready?: Promise<Store>; version?: string } };
+const store = () => {
+  const s = (g.__db ??= {});
+  if (s.ready && s.version === VERSION) return s.ready;
+  s.version = VERSION;
+  const open = (s.open ??= connect().catch((e) => { s.open = undefined; throw e; }));
+  return (s.ready = open.then(async (x) => { await x.setUp(SCHEMA, VERSION); return x; }).catch((e) => { s.ready = undefined; throw e; }));
+};
 export const q: Q = async (sql, params) => (await store()).q(sql, params);
 export const tx = async <T,>(fn: (q: Q) => Promise<T>) => (await store()).tx(fn);

@@ -28,6 +28,8 @@ Then report findings. A finding is something a person should know before decidin
 - Do not repeat a rule result the code already gave unless you add something to it. Do not report near matches that turned out to be other businesses.
 - Report no more than 6. If nothing is wrong, return an empty list.`;
 
+/** Words that say there may be another name to look up. Without them no search is offered, which saves a request on most files. */
+const OTHER_NAME = /\b(former(ly)?|previously (known|called)|trad(ed|ing) (as|name)|d\/?b\/?a|parent|subsidiary|affiliat\w+|renamed|(also )?known as|sister company|predecessor|successor|acquired|took over|under the name|changed (its|their) name|reorgani[sz]ed)\b/i;
 export const VerificationOutput = z.object({
   findings: z.array(z.object({ severity: z.enum(["info", "attention", "serious"]), title: z.string(), detail: z.string(), sources: z.array(z.string()) })),
   other_values: z.array(z.object({ key: z.enum(FACT_KEYS), location: z.number().int(), doc: z.string(), line: z.number().int(), quote: z.string(), value: z.string(), norm: z.string() })).default([]),
@@ -44,8 +46,9 @@ export async function verificationAgent(state: FileState, broker: string, docs: 
   const fresh = (name: string, input: unknown) => { const i = input as { name?: string; address?: string }; return name !== "search_policy_system" || !looked.has(plain(i.name || i.address || "")); };
   const done = new Set<string>(), log: OnTool | undefined = onTool && (async (name, input, found) => { const k = JSON.stringify(input).toLowerCase(); if (!fresh(name, input) || done.has(k)) return; done.add(k); await onTool(name, input, found); });
   const search = recordTools(records).filter((t) => t.name === "search_policy_system").map((t) => ({ ...t, run: async (input: any) => (fresh(t.name, input) ? t.run(input) : "This search was done for you. Its results are in <records>.") }));
+  const named = docs.some((d) => d.lines.some((l) => OTHER_NAME.test(l.text)));
   const r = await runAgent({
-    system: VERIFICATION_PROMPT, output: VerificationOutput, tools: search, maxLookups: 1, onTool: log,
+    system: VERIFICATION_PROMPT, output: VerificationOutput, ...(named ? { tools: search } : {}), maxLookups: 1, onTool: log,
     review: (d) => {
       const seen = { ...state, facts: addOther(state.facts, [...d.other_values, ...sprinklersIn(d.findings, state, docs)], docs) }, all = d.findings.map((f) => ({ f, ids: real(f.sources, [...state.notes]) })), names = (x: typeof all) => x.map(({ f }) => f.title).join("; ");
       const bare = all.filter(({ f, ids }) => !ids.length && !fullSources(f, ids, state).sources.length), wrong = all.filter(({ f, ids }) => noConflict(f, ids, seen));
