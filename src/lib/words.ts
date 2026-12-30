@@ -53,7 +53,7 @@ export function evenTitles<T extends Partial<RunResult> | null | undefined>(r: T
   if (!r?.findings && !r?.risk) return r;
   const items = [...(r.findings ?? []), ...(r.risk?.factors ?? [])];
   // A word is a name when it stands in a name or address on the file, or with a capital in the middle of a sentence.
-  const names = new Set([...facts.filter((f) => f.key === "insured_name" || f.key === "address").flatMap((f) => capitals(f.value)), ...(r.records ?? []).flatMap((x) => capitals(x.title)), ...items.flatMap((x) => [...x.detail.matchAll(/[a-z,] ([A-Z][A-Za-z’']+)/g)].map((m) => m[1].replace(/[’']s$/, "")))]);
+  const names = new Set([...facts.filter((f) => f.key === "insured_name" || f.key === "address").flatMap((f) => capitals(f.value)), ...(r.records ?? []).flatMap((x) => capitals(x.title)), ...items.flatMap((x) => [...x.detail.matchAll(/[a-z,] ((?:[A-Z][A-Za-z’']+[ ,]*)+)/g)].flatMap((m) => capitals(m[1]).map((w) => w.replace(/[’']s$/, ""))))]);
   for (const w of ["Company", "Building", "Street", "Road", "Avenue"]) names.delete(w);
   return { ...r, ...(r.findings && { findings: r.findings.map((f) => ({ ...f, title: sentence(f.title, names) })) }), ...(r.risk && { risk: { ...r.risk, factors: r.risk.factors.map((f) => ({ ...f, title: sentence(f.title, names) })) } }) };
 }
