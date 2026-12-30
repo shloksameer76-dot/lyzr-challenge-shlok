@@ -15,8 +15,11 @@ const ASKS: Record<FactKey, [RegExp, string]> = {
 };
 type State = { facts: Fact[]; checks: Check[] };
 /** part and where let several gaps in one building be asked for in a single question. */
-type Need = { met: (q: string) => boolean; question: string; why: string; part?: string; where?: string };
+type Need = { met: (q: string) => boolean; /** Set for a contradiction: true when the question gives every answer the documents give. */ both?: (q: string) => boolean; question: string; why: string; part?: string; where?: string };
 
+const LEVEL: Record<string, RegExp> = { full: /\bfull/, partial: /\bpart/, none: /\bno(ne|t)?\b|without|unsprinklered/ }, bare = (x: string) => x.toLowerCase().replace(/[$,]/g, "");
+/** One of two answers, short enough to stand in a sentence. A sprinkler level is one word, however the document puts it. */
+const answer = (f: Fact) => (LEVEL[f.norm] ? f.norm : f.value.replace(/[.\s]+$/, "")), gives = (q: string, f: Fact) => LEVEL[f.norm]?.test(q) ?? (bare(q).includes(bare(answer(f))) || (!!f.norm && bare(q).includes(bare(f.norm))));
 /** Everything the guide calls missing or contradictory, with the question that would settle it. */
 export function needed({ facts, checks }: State, findings: Finding[] = []): Need[] {
   const several = locationsOf(facts).length > 1, address = (l: number) => facts.find((f) => f.key === "address" && f.location === l)?.value ?? "", out: Need[] = [];
@@ -25,7 +28,7 @@ export function needed({ facts, checks }: State, findings: Finding[] = []): Need
   const at = (l: number) => (l && several ? ` for ${address(l).split(",").slice(0, 2).join(",").trim() || placeName(facts, l)}` : "");
   const missing = missingFacts(facts).filter((m) => m.key !== "loss_run_valued");
   for (const l of [...new Set(missing.map((m) => m.location))]) for (const m of missing.filter((x) => x.location === l)) out.push({ met: (q) => about(q, m.key, l), question: `Could you give us ${ASKS[m.key][1]}${at(l)}?`, why: "It is needed before a quote.", part: ASKS[m.key][1], where: at(l) });
-  for (const c of conflictsIn(facts)) out.push({ met: (q) => about(q, c.key, c.location), question: `The documents differ on ${ASKS[c.key][1]}${at(c.location)}: ${list([...new Map(c.facts.map((f) => [f.doc, `${f.doc} says ${f.value}`])).values()])}. Which is right?`, why: "The documents disagree." });
+  for (const c of conflictsIn(facts)) out.push({ met: (q) => about(q, c.key, c.location), question: `The documents differ on ${ASKS[c.key][1]}${at(c.location)}. ${list([...new Map(c.facts.map((f) => [f.doc, `${f.doc} says ${answer(f)}`])).values()])}. Which is right?`, why: "The documents disagree.", both: (q) => c.facts.every((f) => gives(q, f)) });
   if (checks.some((c) => c.id === "G-07" && c.result === "missing")) out.push({ met: (q) => ASKS.loss_run_valued[0].test(q) || /\bloss(es)?\b.*(year|run)|years of .*(loss|claim)/.test(q), question: "Could you send a loss run that covers the last five years and is dated within the last 90 days?", why: "The claims history is too short or too old." });
   const unread = checks.flatMap((c) => (c.id === "G-01" ? (/^Could not be read: (.+)\.$/.exec(c.detail)?.[1].split(", ") ?? []) : []));
   for (const u of unread) out.push({ met: (q) => q.includes(u.toLowerCase()) || /could not (be )?(read|open)|new copy|resend|readable/.test(q), question: `We could not open ${u}. Could you send it again?`, why: "It has to be read before a quote." });
@@ -52,6 +55,9 @@ export function reviewQuestions(questions: Question[], state: State, findings: F
 /** The same two rules, held to by code if the agent still did not. Gaps in one building are asked for together. */
 export function completeQuestions(questions: Question[], state: State, findings: Finding[], add = true): Question[] {
   const need = needed(state, findings), out = questions.flatMap((q) => {
+    // A broker can only settle a contradiction when they are told both answers.
+    const half = need.find((n) => n.both && n.met(q.question.toLowerCase()) && !n.both(q.question.toLowerCase()));
+    if (half) return [{ ...q, question: half.question, why: half.why, blocks_decision: true }];
     if (!tooPointed(q.question, findings)) return [q];
     const t = q.question.toLowerCase(), swap = ASKS.prior_cancellation[0].test(t) ? HISTORY : /broker|represent|agency/.test(t) ? REPRESENT : need.find((n) => n.met(t))?.question;
     return swap ? [{ ...q, question: swap }] : [];

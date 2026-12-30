@@ -22,6 +22,8 @@ const MAX_LOOKUPS = 6, RETRY_MS = 4_000, ROUND_MS = 20_000;
  * After WRAP_MS an agent looks nothing more up and is not sent back to improve its answer. After AGENT_MS no other model is tried.
  */
 const SLOW_MS = 25_000, LAST_MS = 40_000, WRAP_MS = 45_000, AGENT_MS = 90_000;
+/** After this the person is told that it is Gemini they are waiting for. */
+const SAY_SLOW_MS = 12_000;
 
 export type Tool = { name: string; description: string; input: z.ZodType; run: (input: any) => unknown };
 export const defineTool = <T,>(name: string, description: string, input: z.ZodType<T>, run: (input: T) => unknown): Tool => ({ name, description, input, run });
@@ -131,13 +133,14 @@ async function converse<T>(call: AgentCall<T>, model: string, total: Total, trie
     for (let attempt = 0; !reply; attempt++) {
       await until(slot(undefined, (ms) => waits.getStore()?.(`Waiting for our limit on requests a minute. Carrying on in about ${Math.ceil(ms / 1000)} seconds.`)), call.signal);
       total.apiCalls++;
+      const slow = setTimeout(() => void waits.getStore()?.("Gemini is slow right now. Still waiting for its answer."), SAY_SLOW_MS);
       try { reply = await until(send(request, limit.ms, call.signal), call.signal); } catch (e) {
         if (!canRetry(e) || attempt + 1 >= tries || usedUp(e) || tooSlow(e)) throw e;
         const ms = waitFor(e);
         if (ms > 10_000) throw e; // another model is quicker than a long wait
         await waits.getStore()?.(`${statusOf(e) === 429 ? "Gemini asked us to slow down" : "Gemini is busy"}. Trying again in ${Math.ceil(ms / 1000)} seconds.`);
         await until(pause(ms), call.signal);
-      }
+      } finally { clearTimeout(slow); }
     }
     total.model = reply.model ?? model;
     total.inputTokens += reply.usage?.total_input_tokens ?? 0;

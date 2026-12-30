@@ -13,7 +13,7 @@ import { letter } from "./letter";
 import { NoKeyError, explain, sampleMode, waits } from "../gemini";
 import { QuotaError } from "../limits";
 import { SYSTEM, append, type Actor } from "../record";
-import { findSaved } from "../saved-runs";
+import { findSaved, writeSaved } from "../saved-runs";
 import { LimitError, UserError, getDocs, getRun, runState, unreadable, getSubmission, type Run } from "../submissions";
 import { INTAKE_PROMPT, intakeAgent } from "./intake";
 import { RISK_PROMPT, riskAgent } from "./risk";
@@ -128,7 +128,7 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
   };
   const beat = setInterval(() => void q("update runs set beat = now() where id = $1 and status = 'running' and holder = $2", [run.id, me]).catch(() => {}), BEAT_MS);
   beat.unref();
-  try { await waits.run(note, work); return "done"; } catch (e) {
+  try { await waits.run(note, work); if (process.env.SAVE_READS && !process.env.VERCEL) await keepRead(submissionId); return "done"; } catch (e) {
     if (e instanceof HandOver) { await q("update runs set beat = to_timestamp(0), holder = null where id = $1 and holder = $2", [run.id, me]); return "more"; }
     console.error(`Read of ${submissionId} failed at ${stage}:`, e);
     const said = explain(e);
@@ -140,6 +140,13 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
   } finally { clearInterval(beat); }
 }
 class HandOver extends Error {}
+/** On a laptop with SAVE_READS=1, every finished read is kept in samples/saved-runs, as npm run save-runs does for the samples. Only for the fictional files. */
+async function keepRead(submissionId: string) {
+  const run = (await getRun(submissionId))!, { saved: _, ...result } = run.result, s = (await getSubmission(submissionId))!, docs = (await getDocs(submissionId)).map(({ ref, filename, sha256 }) => ({ ref, filename, sha256 }));
+  if (sampleMode() || result.facts.some((f) => f.enteredBy)) return;
+  const prompts = await q<{ hash: string; stage: string; body: string }>("select hash, stage, body from prompts where hash = any($1::text[])", [result.stages.map((x) => x.promptHash)]);
+  writeSaved({ insured: s.insured, readAt: new Date(run.finished_at!).toISOString(), models: [...new Set(result.stages.map((x) => x.model))], documents: docs, prompts, result });
+}
 
 /**
  * For when the agents cannot be used and the work cannot wait. The appetite guide is applied again to the file as it is now,
@@ -155,7 +162,8 @@ export async function goOn(submissionId: string, by: Actor) {
     if (!base) throw new UserError("The agents have not read all of this file yet, so there is no suggestion to go on with.");
     const at = new Date().toISOString(), r = { ...base.result, facts: last.result.facts, losses: last.result.losses, premiums: last.result.premiums, unreadable: unreadable(docs) };
     const checks = applyGuidelines({ ...r, today: new Date() }), kept = holdToRules(r.recommendation!, checks, r.findings, r.facts);
-    const result: RunResult = { ...r, checks, guidelineVersion: GUIDELINE_VERSION, unchecked: at, recommendation: { ...kept, broker_email: letter(kept, s.insured, s.contact) } };
+    const result: RunResult = { ...r, checks, guidelineVersion: GUIDELINE_VERSION, unchecked: at, recommendation: kept };
+    Object.assign(result, plainResult(result, docs, s.contact.split(" ")[0], r.facts)); result.recommendation!.broker_email = letter(result.recommendation!, s.insured, s.contact);
     await t("insert into runs (id, submission_id, version, status, result, finished_at) values ($1,$2,$3,'done',$4,now())", [randomUUID(), submissionId, last.version + 1, JSON.stringify(result)]);
     await append(t, submissionId, by, "went_on", "Went on without the agents. The appetite guide was applied again, and their earlier suggestion kept where the guide allows it", { version: last.version + 1, suggestionFrom: base.version, checks, recommendation: result.recommendation });
   });

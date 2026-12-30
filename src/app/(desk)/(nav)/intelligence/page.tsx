@@ -3,6 +3,7 @@ import { AskBar } from "@/components/ask";
 import { Ai, Ic } from "@/components/icons";
 import { Follow, PathView } from "@/components/path-view";
 import { requireUser } from "@/lib/auth";
+import { ideasFor } from "@/lib/agents/from-figures";
 import { questionsSoFar } from "@/lib/agents/intelligence";
 import { AGENT } from "@/lib/copy";
 import { getDesk, getFigures, time } from "@/lib/desk";
@@ -24,7 +25,6 @@ export default async function Intelligence({ searchParams }: { searchParams: Pro
   const running = files.find((s) => s.run_status === "running"), id = pickable.find((r) => r.id === ask.id)?.id ?? running?.id ?? files.find((s) => s.run_status === "failed")?.id ?? F.points(F.open)[0]?.r.id ?? pickable[0]?.id;
   const s = files.find((x) => x.id === id), row = rows.find((r) => r.id === id), [docs, run] = s ? await Promise.all([getDocs(s.id), getRun(s.id)]) : [[], undefined];
   const steps = s && row ? pathOf(s, row, docs, run?.note ?? null, !s.run_status && sampleMode() && !s.sample) : [], read = F.reads.find((x) => x.r.id === id), start = steps.find((x) => x.key === ask.step)?.key;
-  const held = F.points(F.open)[0]?.r, late = F.late.length, past = F.against[0] ?? F.decided[0], ideas = [...(held ? [`What is ${held.insured} still missing?`] : []), ...(late ? ["Who has waited longest, and why?"] : []), ...(past ? [`Why was ${past.insured} ${DONE[past.decided.act].toLowerCase()}?`] : []), "Which submissions are over the $20m limit?"];
   const avg = (n: number | null) => (n === null ? "No live reads yet" : time(n)), model = (m: string[]) => m.join(", ") || "";
   const changes = T.intake.changed.length + T.intake.added.length, differs = F.decided.filter((d) => d.decided.differs).length;
   const team: [string, string, React.ReactNode, React.ReactNode, string, string][] = [
@@ -35,7 +35,7 @@ export default async function Intelligence({ searchParams }: { searchParams: Pro
     ["intelligence", AGENT.intelligence.does, asked.asked ? `${asked.answered} of ${count(asked.asked, "question")} answered` : "No questions yet", "It can’t change anything", "", ""],
   ];
   return <main className="pg intel" id="main"><div className="in"><h1>Intelligence</h1><p className="mut">Five agents prepare each submission. A person makes every quote, decline and refer decision.</p>
-    <AskBar ideas={ideas.slice(0, 3)} />
+    <AskBar ideas={ideasFor(F)} />
     <section><div className="hh"><h2>{!row ? "How a submission is prepared" : row.reading === "running" ? `Preparing ${row.insured === "Name not read yet" ? "a new submission" : row.insured}` : row.reading === "failed" ? `${row.insured}: the agents stopped` : row.reading ? `How ${row.insured} will be prepared` : `How ${row.insured} was prepared`}</h2>{id && <Follow id={id} options={pickable.map((r) => [r.id, `${r.insured}${r.reading === "running" ? ", being read now" : r.reading === "failed" ? ", stopped" : r.decided ? ", decided" : ""}`])} />}</div>
       {row && s ? <><p className="mut meta">{[...new Set([row.kind, row.broker]), ...(read ? [read.secs !== null ? `${KIND[read.kind]}, ${time(read.secs)}` : "Written sample results, not a Gemini read"] : [])].join(". ")}{running && running.id !== id && <>. <Link className="src" href={`/intelligence?id=${running.id}`} scroll={false}>{running.insured || "A new submission"} is being read now</Link></>}</p>
         <PathView key={s.id} id={s.id} steps={steps} start={start} retry={MAY_PREPARE.includes(user.role)} /></> : <p className="empty">Nothing has arrived yet. Add a submission, and follow it here as the agents read it.</p>}</section>

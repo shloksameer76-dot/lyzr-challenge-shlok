@@ -19,17 +19,26 @@ export function docWords(docs: Names, ref: string, first: string) {
 }
 const rule = (id: string) => { const g = GUIDELINES.find((x) => x.id === id); return g ? `our ${g.title.toLowerCase()} rule` : id; };
 
+const PAPER = "schedule of values|statement of values|building (?:list|schedule|details|letter)|application|loss runs?|(?:claims|loss) history|covering (?:note|letter|email)|cover(?:ing)? (?:note|letter)|supplement|survey|report|letter|email|e-mail|note|reply|photos?";
+/** An agent often names a document and then gives its code. In words that would name it twice: "the application (the application)". */
+function once(text: string, docs: Names, first: string): string {
+  for (const w of new Set(docs.map((d) => docWords(docs, d.ref, first)))) {
+    const core = w.replace(/^the /, ""), c = core.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), same = `(?:the )?${c}`;
+    text = text.replace(new RegExp(`\\b(${PAPER}|${c}) \\(${same}(, line \\d+)?\\)`, "gi"), "$1").replace(new RegExp(`\\b(${c}),? (?:in|from|of|on) ${same}(?![\\w’])`, "gi"), "$1").replace(new RegExp(`\\b(${c}),? ${same}(?![\\w’])`, "gi"), "$1");
+  }
+  return text;
+}
 export function inWords(text: string, docs: Names, first: string, facts: Fact[]): string {
   if (!text) return text;
   const start = (at: number, all: string, t: string) => (at === 0 || /[.!?:]\s+$|\n$/.test(all.slice(0, at)) ? cap(t) : t);
-  return text
+  return once(text
     // Lists of ids in brackets add nothing, because the sources stand beside the text.
     .replace(/\s*[([](?:sources?:?\s*)?(?:[FLNXKR]\d+(?:\s*(?:,|and|&)\s*)?)+[)\]]/g, "")
     .replace(/\b(rule|guideline|guide|check|line of) (?=G-\d\d\b)/gi, "")
     .replace(/\bG-\d\d\b/g, (id, at, all) => start(at, all, rule(id)))
     .replace(/\b(document|doc\.?|file) (?=D\d+\b)/gi, "")
     .replace(/\bD(\d+)(?:\s*(?::|,?\s*line)\s*(\d+))?\b/g, (_, n, line, at, all) => start(at, all, docWords(docs, `D${n}`, first)) + (line ? `, line ${line}` : ""))
-    .replace(/\blocations? (\d+)\b/gi, (_, n, at, all) => { const p = placeName(facts, Number(n)); return p.startsWith("location ") ? start(at, all, p) : p; });
+    .replace(/\blocations? (\d+)\b/gi, (_, n, at, all) => { const p = placeName(facts, Number(n)); return p.startsWith("location ") ? start(at, all, p) : p; }), docs, first);
 }
 
 /** Every sentence an agent wrote in one result, in words a person knows. */

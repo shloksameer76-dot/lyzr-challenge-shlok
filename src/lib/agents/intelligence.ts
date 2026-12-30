@@ -9,11 +9,13 @@ import { visitor } from "../visitor";
 import { getFigures } from "../desk";
 import { DONE } from "../format";
 import { AnswerError, defineTool, runAgent, waits } from "../gemini";
+import { DayError, usedUpToday } from "../limits";
 import { totalInsuredValue } from "../guidelines";
 import { inPlaces } from "../schedule";
 import { getDocs, getRecord, getRun } from "../submissions";
 import { recordTools } from "../tools/records";
 import { deskFacts, lossRun, ourRecords, queue, unfounded, type Seen } from "./desk-facts";
+import { fromFigures } from "./from-figures";
 import { COMMON } from "./shared";
 
 export const INTELLIGENCE_PROMPT = `${COMMON}
@@ -31,15 +33,37 @@ You are the Intelligence Agent. Answer a question from a member of the underwrit
 - If the question has nothing to do with submissions, underwriting or these records, say that you can only help with those.`;
 const Output = z.object({ answer: z.string(), found: z.boolean(), sources: z.array(z.string()) });
 export type Source = { ref: string; label: string; href?: string; text?: string };
-export type Answer = { answer: string; sources: Source[]; model: string; secs: number; /** Set when no answer held up, so none is given. */ unsure?: boolean };
+export type Answer = { answer: string; sources: Source[]; model: string; secs: number; /** Set when no answer held up, so none is given. */ unsure?: boolean; /** Set when code answered from the figures, with why Gemini did not. */ instead?: string };
 export type Before = { question: string; answer: string };
-type Asked = { user: User; current?: string; before?: Before; /** Says what is being looked at, while the person waits. */ note?: (text: string) => void; signal?: AbortSignal };
+type Asked = { user: User; current?: string; before?: Before; /** Says what is being looked at, while the person waits. */ note?: (text: string) => void; signal?: AbortSignal; ms?: number };
 /** The server may take 120 seconds. An answer takes 90 at most, so it is never cut off on the way. */
 export const ASK_MS = 90_000;
 const UNSURE = "I couldn’t back up an answer to this from the files and records, so I won’t guess. Try naming the submission, or ask it another way.";
 
-export async function intelligenceAgent(question: string, { user, current, before, note = () => {}, signal }: Asked): Promise<Answer> {
-  const t0 = Date.now(), slow = new AbortController(), timer = setTimeout(() => slow.abort(new AnswerError("This took too long, so it was stopped.")), ASK_MS), either = signal ? AbortSignal.any([signal, slow.signal]) : slow.signal;
+/** For a question the figures can answer too, nobody waits longer than this for Gemini. */
+const OWN_MS = 35_000;
+/** Asks the agent. One of our own suggested questions always gets an answer: from the figures, and marked so, when the agent has none. */
+export async function answerTo(question: string, asked: Asked): Promise<Answer> {
+  const t0 = Date.now(), F = await getFigures(), own = fromFigures(question, F), instead = (why: string): Answer => ({ ...own!, model: "figures", secs: (Date.now() - t0) / 1000, instead: why });
+  if (!own) return intelligenceAgent(question, asked);
+  try {
+    if (await usedUpToday()) throw new DayError();
+    const a = await intelligenceAgent(question, { ...asked, ms: OWN_MS });
+    return a.unsure ? instead("Gemini’s answer didn’t match the files") : a;
+  } catch (e) {
+    if (asked.signal?.aborted) throw e;
+    console.error(e);
+    return instead(e instanceof DayError ? "today’s free Gemini limit is used up" : "Gemini was too busy");
+  }
+}
+/** The same, for someone who has used up their questions for today. */
+export async function withoutGemini(question: string, why: string): Promise<Answer | undefined> {
+  const own = fromFigures(question, await getFigures());
+  return own && { ...own, model: "figures", secs: 0, instead: why };
+}
+
+export async function intelligenceAgent(question: string, { user, current, before, note = () => {}, signal, ms = ASK_MS }: Asked): Promise<Answer> {
+  const t0 = Date.now(), slow = new AbortController(), timer = setTimeout(() => slow.abort(new AnswerError("This took too long, so it was stopped.")), ms), either = signal ? AbortSignal.any([signal, slow.signal]) : slow.signal;
   try {
     note("Checking today’s desk");
     const F = await getFigures(), rows = [...F.open, ...F.decided], find = (id: string) => rows.find((r) => r.id === id), records = new Map<string, RecordHit>(), opened = new Map<string, unknown>(), queued = queue(F);

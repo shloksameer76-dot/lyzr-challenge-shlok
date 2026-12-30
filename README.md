@@ -54,7 +54,7 @@ The appetite guide is applied by code, never by a model. The agents suggest. Onl
 
 **When Gemini is busy** an agent tries twice, then moves to a second and a third free model. If they are all busy it goes round once more after a pause. Then the read stops, what is finished is kept, and **Try again** repeats only the step that failed.
 
-**Saved runs.** `npm run save-runs` has the real agents read every sample and keeps the results in `samples/saved-runs/`, with their date and model. They are used only for exactly the same files, and are labelled as saved runs in the app and on the record.
+**Saved runs.** `npm run save-runs` has the real agents read every sample and keeps the results in `samples/saved-runs/`, with their date and model. To keep a read of files you add yourself, start the app on a laptop with `SAVE_READS=1`. They are used only for exactly the same files, and are labelled as saved runs in the app and on the record.
 
 ## Assumptions
 

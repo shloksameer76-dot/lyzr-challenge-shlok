@@ -357,3 +357,13 @@ test("a slow model is left at once, and an agent does not go on for ever", async
   try { Date.now = () => clock; await assert.rejects(gem.runAgent(call, async () => { n++; clock += 50_000; throw slow; }, none, none), /timed out/); } finally { Date.now = now; gem.rested(); }
   assert.equal(n, 2);
 });
+test("a document is named once, and a contradiction is put to the broker with both answers", async () => {
+  const { inWords } = await import("../src/lib/words"), { completeQuestions } = await import("../src/lib/agents/letter"), docs = [{ ref: "D1", filename: "2_application.pdf" }, { ref: "D2", filename: "3_schedule_of_values.xlsx" }, { ref: "D3", filename: "covering_note.pdf" }];
+  const say = (t: string) => inWords(t, docs, "Priya", []);
+  assert.equal(say("The Schedule of Values (D2) shows partial, and the application (D1, line 7) says full."), "The Schedule of Values shows partial, and the application says full.");
+  assert.equal(say("The covering note in D3 says it is full."), "The covering note says it is full."); assert.equal(say("It is on the application (the application)."), "It is on the application."); assert.equal(say("Shown as partial (D2)."), "Shown as partial (the building list).");
+  const at = (id: string, doc: string, value: string, norm: string) => ({ id, doc, value, norm, key: "sprinklers", location: 1, line: 3, quote: value, verified: true }) as any, state = { facts: [at("F1", "D2", "The rack storage area at the rear does not have them yet", "partial"), at("F2", "D3", "Full", "full")], checks: [] };
+  const [q] = completeQuestions([{ question: "Could you confirm the sprinkler protection?", why: "", blocks_decision: true }], state, []);
+  assert.match(q.question, /\. D2 says partial and D3 says full\. Which is right\?$/);
+  const good = { question: "The list says partial sprinklers and the note says full. Which is it?", why: "", blocks_decision: true }; assert.deepEqual(completeQuestions([good], state, [])[0], good);
+});

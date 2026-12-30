@@ -1,7 +1,7 @@
 import { currentUser } from "@/lib/auth";
 import { explain, sampleMode } from "@/lib/gemini";
 import { DayError, QuotaError, takeShare } from "@/lib/limits";
-import { intelligenceAgent, logQuestion } from "@/lib/agents/intelligence";
+import { answerTo, logQuestion, withoutGemini } from "@/lib/agents/intelligence";
 
 export const maxDuration = 120;
 const STILL = " Every page, figure and saved read still works.";
@@ -11,7 +11,7 @@ export async function POST(req: Request) {
   if (!user) return Response.json({ error: "Sign in again." }, { status: 401 });
   const { question, current, before } = await req.json().catch(() => ({}));
   if (typeof question !== "string" || question.trim().length < 3 || question.length > 500) return Response.json({ error: "Ask a question in up to 500 characters." }, { status: 400 });
-  try { if (!sampleMode()) await takeShare("question"); } catch (e) { if (!(e instanceof QuotaError)) throw e; return Response.json({ error: `${e.message}${STILL}` }, { status: 429 }); }
+  try { if (!sampleMode()) await takeShare("question"); } catch (e) { if (!(e instanceof QuotaError)) throw e; const own = await withoutGemini(question, e instanceof DayError ? "today’s free Gemini limit is used up" : "you have used your questions to Gemini for today"); if (own) return Response.json({ answer: own }); return Response.json({ error: `${e.message}${STILL}` }, { status: 429 }); }
   const text = (x: unknown) => typeof x === "string" && x.length > 0, last = before && text(before.question) && text(before.answer) ? { question: before.question.slice(0, 500), answer: before.answer.slice(0, 2000) } : undefined;
   const stop = new AbortController(), halt = () => stop.abort(new Error("Stopped by the person who asked."));
   req.signal.addEventListener("abort", halt, { once: true });
@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     async start(c) {
       const put = (x: unknown) => { if (!stop.signal.aborted) try { c.enqueue(new TextEncoder().encode(JSON.stringify(x) + "\n")); } catch { halt(); } };
       try {
-        const a = await intelligenceAgent(question.trim(), { user, current: typeof current === "string" && /^TF-\d+$/.test(current) ? current : undefined, before: last, note: (n) => put({ note: n }), signal: stop.signal });
+        const a = await answerTo(question.trim(), { user, current: typeof current === "string" && /^TF-\d+$/.test(current) ? current : undefined, before: last, note: (n) => put({ note: n }), signal: stop.signal });
         await logQuestion(user.name, question, a); put({ answer: a });
       } catch (e) {
         if (!stop.signal.aborted) console.error(e);

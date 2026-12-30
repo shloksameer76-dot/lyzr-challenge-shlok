@@ -25,7 +25,7 @@ type Edit = { at: "strip" | "table" | "all"; key?: FactKey; location: number; it
 type Hit = { doc: string; line: number; quote: string };
 const PEOPLE = { u1: "Maya Ellison", u2: "Rob Castellan", u3: "Ingrid Vale" } as const;
 const REC = { policy: "Our policy record", submission: "Our submission record", broker: "Our broker record", hazard: "Hazard service", guideline: "Appetite guide" };
-const pretty = (f: Fact) => { const t = FACTS[f.key].type; return t === "money" && f.norm ? dollars(Number(f.norm)) : t === "date" && f.norm ? longDate(f.norm) : f.key === "area_sqft" && f.norm ? `${Number(f.norm).toLocaleString("en-US")} sq ft` : f.value; };
+const pretty = (f: Fact) => { const t = FACTS[f.key].type; return t === "money" && f.norm ? dollars(Number(f.norm)) : t === "date" && f.norm ? longDate(f.norm) : f.key === "area_sqft" && f.norm ? `${Number(f.norm).toLocaleString("en-US")} sq ft` : t === "sprinkler" && f.norm && f.value.length > 40 ? cap(f.norm) : f.value; };
 const small = (v: string) => v.split(/[,.;]/)[0];
 
 export function FileView(p: FileProps) {
@@ -181,7 +181,9 @@ function Editor({ e, first, busy, save, cancel }: { e: Edit; first: string; busy
 function Settle({ c, what, first, pick, busy, Src, ask, save }: { c: FileProps["conflicts"][number]; what: string; first: string; pick: boolean; busy: boolean; Src: (x: { ids: string[] }) => React.ReactNode; ask?: () => void; save: (v: string, why: string) => void }) {
   const [v, setV] = useState(""), [why, setWhy] = useState(""), by = new Map<string, Fact[]>();
   for (const f of c.facts) by.set(f.norm, [...(by.get(f.norm) ?? []), f]);
-  return <div className="set"><h2>{pick ? `${first} replied. Which answer is right for ${what}?` : `The documents disagree about ${what}`}</h2>{[...by].map(([n, fs]) => pick ? <label className="opt" key={n}><input type="radio" name={c.key + c.location} checked={v === n} onChange={() => setV(n)} /><b>{small(fs[0].value)}</b><span>{fs.map((f, i) => <Fragment key={f.id}>{i > 0 && ", "}<Src ids={[f.id]} /></Fragment>)}</span></label> : <div className="opt x" key={n}><b>{small(fs[0].value)}</b><span>{fs.map((f, i) => <Fragment key={f.id}>{i > 0 && ", "}<Src ids={[f.id]} /></Fragment>)}</span></div>)}
+  // A level is one word. If the document says it in a sentence, the sentence stands beside it.
+  const head = (n: string, f: Fact) => (FACTS[c.key].type === "sprinkler" && n ? cap(n) : small(f.value)), said = (n: string, fs: Fact[]) => { const x = fs.find((f) => f.value.split(/\s+/).length > 3 && f.value !== head(n, f)); return x && <span className="mut sm" style={{ display: "block" }}>“{x.value.replace(/[.\s]+$/, "")}”</span>; };
+  return <div className="set"><h2>{pick ? `${first} replied. Which answer is right for ${what}?` : `The documents disagree about ${what}`}</h2>{[...by].map(([n, fs]) => pick ? <label className="opt" key={n}><input type="radio" name={c.key + c.location} checked={v === n} onChange={() => setV(n)} /><b>{head(n, fs[0])}</b><span>{fs.map((f, i) => <Fragment key={f.id}>{i > 0 && ", "}<Src ids={[f.id]} /></Fragment>)}{said(n, fs)}</span></label> : <div className="opt x" key={n}><b>{head(n, fs[0])}</b><span>{fs.map((f, i) => <Fragment key={f.id}>{i > 0 && ", "}<Src ids={[f.id]} /></Fragment>)}{said(n, fs)}</span></div>)}
     {pick ? <><input type="text" aria-label="Why this answer" placeholder="Why this one? It goes on the record." value={why} maxLength={500} onChange={(e) => setWhy(e.target.value)} /><div className="act"><button className="btn k" disabled={busy || !v || why.trim().length < 5} onClick={() => save(cap(v), why)}>Use this answer</button><span className="mut sm">Click a document’s name to see the line.</span></div></> : ask && <div className="act"><button className="btn k" onClick={ask}>Check the email to {first}</button></div>}</div>;
 }
 function Reply({ first, busy, save }: { first: string; busy: boolean; save: (f: FormData) => void }) {
