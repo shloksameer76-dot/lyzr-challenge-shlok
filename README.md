@@ -44,7 +44,7 @@ The bar on top of every screen finds a business or broker in the browser, withou
 
 | Agent | What it does | What code does around it |
 |---|---|---|
-| Intake | Reads every document into facts, each with its line and exact words | Checks that the words are really on that line. Anything else is marked |
+| Intake | Reads every document into facts, each with its line and exact words | Checks that the words are really on that line. If the agent points to the wrong place, code looks for the right line in every document. If many still do not match, Intake reads once more. What is left goes to a person to check, never to the broker |
 | Verification | Judges what our own records say about this business, and searches again for former or related names | Looks up the name, each address, the broker and the hazards first. Removes sources that do not exist, and completes the ones a contradiction needs |
 | Risk | Names what makes this business better or worse than its peers | Drops any factor without evidence |
 | Triage | Suggests one next step and drafts the broker email | Allows only the steps the appetite guide leaves open. A clear decline is always suggested as a decline |

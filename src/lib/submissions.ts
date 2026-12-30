@@ -5,7 +5,7 @@ import path from "node:path";
 import { q, tx, type Q } from "./db";
 import { ACTION_LABEL, FACTS, MAY_DECIDE, MAY_PREPARE, USERS, isClosed, type Action, type Decision, type Doc, type Fact, type FactKey, type RunResult, type Status, type User } from "./domain";
 import { ACCEPTED, MAX_FILE_BYTES, cleanNorm, readLines, sha256 } from "./documents";
-import { GUIDELINE_VERSION, allowedActions, applyGuidelines, bestFact, factsFor, lossSummary, totalInsuredValue } from "./guidelines";
+import { GUIDELINE_VERSION, allowedActions, applyGuidelines, bestFact, factsFor, lossSummary, totalInsuredValue, unmatchedFacts } from "./guidelines";
 import { sampleMode } from "./gemini";
 import { findSaved } from "./saved-runs";
 import { placeName } from "./schedule";
@@ -477,6 +477,8 @@ export function whyNot(d: Decision, user: User, s: Pick<Submission, "status">, r
   if (s.status === "referred" && user.role !== "senior") return "This is with the Chief Underwriting Officer.";
   if (d === "quote" && twins && user.role !== "senior") return "Another broker sent this business too. You can refer it.";
   if (d === "quote" && user.role !== "senior" && !allowedActions(result.checks).includes("quote")) {
+    const loose = unmatchedFacts(result.facts).length, rest = result.checks.filter((c) => c.result !== "pass" && c.result !== "unmatched");
+    if (loose && !rest.length) return `${loose === 1 ? "One value has" : `${loose} values have`} to be checked against the documents first.`;
     const over = result.checks.filter((c) => c.result !== "pass").map((c) => c.title.toLowerCase());
     return `Above your authority because of ${[...new Set(over)].join(", ")}. You can refer it.`;
   }

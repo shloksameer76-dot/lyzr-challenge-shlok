@@ -23,7 +23,7 @@ export const mean = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / 
 export const kindOfRead = (r: RunResult): ReadKind => (!isLive(r) ? "sample" : r.saved ? "saved" : "live");
 export const secondsOf = (r: RunResult) => r.stages.reduce((n, x) => n + x.ms, 0) / 1000;
 /** Gaps and disagreements in the documents, and the points the agents raised. */
-const pointsIn = (r: RunResult) => gapsOf(r).n + r.findings.filter((f) => f.severity !== "info").length;
+const pointsIn = (r: RunResult) => gapsOf(r).n - gapsOf(r).check + r.findings.filter((f) => f.severity !== "info").length;
 
 /** What the agents did on this desk. live is false while the results are the written samples. */
 export function agentWork(subs: ListRow[]) {

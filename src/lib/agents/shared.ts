@@ -18,7 +18,7 @@ export const describe = (s: FileState) => {
   const tiv = totalInsuredValue(s.facts), ls = lossSummary(s.losses, s.premiums);
   const clean = (t: string) => t.replace(/[<>]/g, "");
   return `<facts>
-${s.facts.map((f) => `${f.id} ${f.key}${f.location ? ` (location ${f.location})` : ""}: ${clean(f.value)} [${f.enteredBy ? `entered by ${f.enteredBy.name}: ${clean(f.enteredBy.reason)}` : f.doc + " line " + f.line}${f.verified || f.enteredBy ? "" : ", NOT VERIFIED"}]`).join("\n")}
+${s.facts.map((f) => `${f.id} ${f.key}${f.location ? ` (location ${f.location})` : ""}: ${clean(f.value)} [${f.enteredBy ? `entered by ${f.enteredBy.name}: ${clean(f.enteredBy.reason)}` : f.doc + " line " + f.line}${f.verified || f.enteredBy ? "" : ", NOT MATCHED to a line, a person checks it"}]`).join("\n")}
 </facts>
 <losses>
 ${s.losses.map((l) => `${l.id} ${l.date} ${clean(l.line_of_business)}: ${clean(l.description)}, $${l.incurred}`).join("\n") || "none"}

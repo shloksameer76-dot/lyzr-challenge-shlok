@@ -52,7 +52,7 @@ test("where the guide is clear, code settles the suggestion", async () => {
   const held = holdToRules(ask, r.checks, r.findings, r.facts); assert.deepEqual([held.action, held.reasons[0].sources, held.broker_email.body, held.questions.length], ["decline", ["G-05"], "", 0]);
   // An address nobody could match to a document is not enough for a decline.
   const loose = applyGuidelines({ ...r, facts: r.facts.map((f) => (f.key === "address" ? { ...f, verified: false } : f)), today: new Date() }), g05 = loose.find((c) => c.id === "G-05")!;
-  assert.equal(g05.result, "missing"); assert.match(g05.detail, /could not be matched/); assert.equal(allowedActions(loose)[0], "ask_broker");
+  assert.equal(g05.result, "unmatched"); assert.match(g05.detail, /could not be matched/); assert.deepEqual(allowedActions(loose), ["refer"]);
   // With nothing missing, asking the broker first is not open. A second broker or an undisclosed cancellation rules out a quote, and may be asked about.
   const k = (await read("Kessler")).r; assert.ok(k.checks.every((c) => c.result === "pass"));
   assert.deepEqual(allowedActions(k.checks), ["quote", "refer"]); assert.deepEqual(allowedActions(k.checks, k.findings), ["refer", "ask_broker"]);

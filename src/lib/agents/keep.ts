@@ -24,7 +24,7 @@ export function keepEarlier(now: Fact[], before: Fact[], docs: Doc[]): Fact[] {
   const kept = before.flatMap((f) => {
     const location = move(f.location);
     if (f.enteredBy || !f.verified || location === undefined) return [];
-    const same = now.filter((x) => x.key === f.key && x.location === location && !x.enteredBy);
+    const same = now.filter((x) => x.key === f.key && x.location === location && !x.enteredBy && x.verified);
     // The same document was read again and gave an answer, so the new answer stands. Text is only put back where nothing was found.
     if (same.some((x) => x.doc === f.doc) || (FACTS[f.key].type === "text" && same.length)) return [];
     const { id: _, ...rest } = f, checked = verifyFact(docs, { ...rest, location });

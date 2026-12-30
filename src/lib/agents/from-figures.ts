@@ -31,7 +31,7 @@ export function fromFigures(question: string, F: Figures): Pick<Answer, "answer"
   if (open) {
     if (open.reading) return { answer: `The agents have not finished reading ${open.insured}, so that is not known yet.`, sources: [src(open)] };
     if (!open.gap.n && open.act !== "ask_broker") return { answer: `Nothing is missing from ${stop(open.insured)}. ${open.why}`.trim(), sources: [src(open)] };
-    const asks = open.act === "ask_broker" ? F.reads.find((x) => x.r.id === open.id)?.result.recommendation?.questions.filter((q) => q.blocks_decision).map((q) => q.question) ?? [] : [], first = open.gap.title.startsWith("The documents") || !open.gap.n || /can’t be read$/.test(open.gap.title) ? open.gap.title : `${open.insured} is missing ${lower(open.gap.title)}`;
+    const asks = open.act === "ask_broker" ? F.reads.find((x) => x.r.id === open.id)?.result.recommendation?.questions.filter((q) => q.blocks_decision).map((q) => q.question) ?? [] : [], first = !open.gap.missing ? open.gap.title : `${open.insured} is missing ${lower(open.gap.title)}`;
     return { answer: `${stop(first)}. ${open.gap.note}${asks.length ? `\nThe agents suggest asking ${open.first}:\n${asks.map((q, i) => `${i + 1}. ${q}`).join("\n")}` : ""}`.trim(), sources: [src(open)] };
   }
   const why = /^why was (.+?) (?:quoted|approved(?: to quote)?|declined|referred(?: to .+)?)\??$/i.exec(t), done = why && named(F.decided, why[1]);

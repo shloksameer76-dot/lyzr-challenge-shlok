@@ -14,6 +14,7 @@ You are the Triage Agent. Weigh the facts, the rule results, the findings and th
 - refer: needs someone with higher authority, or the guide says refer.
 - decline: outside the appetite guide.
 You are told which actions the appetite guide leaves open. Choose one of those, and say in the headline which rule or fact decides it.
+UNMATCHED means the value was read, but code could not find it in the document yet. One of our own people checks it. Never ask the broker for it.
 If the broker has already answered a contradiction, a person settles it. Do not ask again.
 If evidence could change a decline, such as a survey, say so in a counterpoint.
 
@@ -66,8 +67,8 @@ Write the recommendation.`;
 export function holdToRules(rec: Recommendation, checks: Check[], findings: Finding[] = [], facts: Fact[] = [], more: { losses?: Loss[]; replied?: string[] } = {}): Recommendation {
   const allowed = allowedActions(checks, findings), asked = (x: Recommendation): Recommendation => ({ ...x, questions: completeQuestions(x.questions, { ...more, facts, checks }, findings, x.action === "ask_broker") });
   if (allowed.includes(rec.action)) return asked(rec);
-  const to = allowed[0], result = { decline: ["decline"], ask_broker: ["missing", "conflict"], refer: ["refer"], quote: [] as string[] }[to], hit = checks.filter((c) => result.includes(c.result)), bad = to === "refer" && !hit.length ? checks.filter((c) => c.answered) : hit, found = to === "refer" && !bad.length ? findings.filter((f) => f.severity !== "info") : [];
-  const names = [...new Set([...bad.map((c) => c.title.toLowerCase()), ...found.map((f) => f.title.toLowerCase())])], why = names.join(", ") || "no open points";
+  const to = allowed[0], result = { decline: ["decline"], ask_broker: ["missing", "conflict"], refer: ["refer", "unmatched"], quote: [] as string[] }[to], hit = checks.filter((c) => result.includes(c.result)), bad = to === "refer" && !hit.length ? checks.filter((c) => c.answered) : hit, found = to === "refer" && !bad.length ? findings.filter((f) => f.severity !== "info") : [];
+  const names = [...new Set([...bad.map((c) => (c.result === "unmatched" ? "values to check against the documents" : c.title.toLowerCase())), ...found.map((f) => f.title.toLowerCase())])], why = names.join(", ") || "no open points";
   const reasons = [...bad.map((c) => ({ text: c.detail, sources: [c.id] })), ...found.map((f) => ({ text: `${f.title}. ${f.detail}`, sources: [f.id] }))].slice(0, 5);
   return asked({ ...rec, action: to, headline: `${ACTION_LABEL[to]}. The appetite guide settles this: ${why}.`, reasons: reasons.length ? reasons : rec.reasons, questions: to === "ask_broker" ? rec.questions : [], broker_email: { subject: "", body: "" }, adjusted: { from: rec.action, why } });
 }

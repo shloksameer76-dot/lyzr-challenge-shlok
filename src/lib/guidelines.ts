@@ -62,14 +62,26 @@ export function conflictsIn(facts: Fact[]) {
   return out;
 }
 
+/** What nobody has found: no document says it, as far as anyone can tell, so the broker is asked. A value that was read and not matched is a different matter, and is in unmatchedFacts. */
 export function missingFacts(facts: Fact[]) {
   const out: { key: FactKey; location: number }[] = [];
   for (const key of FACT_KEYS) {
     const d = FACTS[key];
     if (!d.required) continue;
-    for (const loc of d.perLocation ? locationsOf(facts) : [0]) if (!factsFor(facts, key, loc).some(usable)) out.push({ key, location: loc });
+    for (const loc of d.perLocation ? locationsOf(facts) : [0]) if (!factsFor(facts, key, loc).length) out.push({ key, location: loc });
   }
   return out;
+}
+export type Unmatched = { key: FactKey; location: number; fact: Fact; /** What the documents do say, when it is something else. */ other?: Fact };
+/** Values an agent read that code could not find in a document. No rule uses them, and the broker is not asked. A person checks each one. */
+export function unmatchedFacts(facts: Fact[]): Unmatched[] {
+  return FACT_KEYS.flatMap((key) => (FACTS[key].perLocation ? locationsOf(facts) : [0]).flatMap((location) => {
+    const all = factsFor(facts, key, location), sure = all.filter(usable), loose = all.filter((f) => !usable(f));
+    if (!loose.length || all.some((f) => f.enteredBy)) return [];
+    // Beside a value that was matched, another one matters only when it can be compared and says something else.
+    const fact = sure.length ? loose.find((f) => comparable(key) && f.norm && !sure.some((x) => x.norm === f.norm)) : loose[0];
+    return fact ? [{ key, location, fact, ...(sure.length ? { other: sure[0] } : {}) }] : [];
+  }));
 }
 
 export function totalInsuredValue(facts: Fact[]) {
@@ -97,16 +109,17 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
   };
   const at = (l: number) => (locs.length > 1 ? ` at location ${l}` : "");
 
-  const missing = missingFacts(facts), none = missing.filter((m) => !bestFact(input.facts, m.key, m.location)), named = (x: { key: FactKey; location: number }[]) => x.map((m) => FACTS[m.key].label.toLowerCase() + (m.location ? at(m.location) : "")).join(", ");
-  // Something the agents reported and code could not find is not known, whether or not the guide always asks for it.
-  const loose = FACT_KEYS.flatMap((key) => (FACTS[key].perLocation ? locs : [0]).filter((location) => (FACTS[key].required || comparable(key)) && !bestFact(facts, key, location) && bestFact(input.facts, key, location)).map((location) => ({ key, location })));
+  const none = missingFacts(input.facts), named = (x: { key: FactKey; location: number }[]) => x.map((m) => FACTS[m.key].label.toLowerCase() + (m.location ? at(m.location) : "")).join(", ");
+  // Something the agents reported and code could not find is not known yet, whether or not the guide always asks for it.
+  const loose = unmatchedFacts(input.facts), waits = (keys: FactKey[], l = 0) => loose.filter((u) => keys.includes(u.key) && u.location === l && !u.other);
   const unread = input.unreadable ?? [];
   if (unread.length) add("G-01", "missing", `Could not be read: ${unread.join(", ")}.`);
-  if (loose.length) add("G-01", "missing", `Could not be matched to a document, so no rule uses it yet: ${named(loose)}. Check it against the document.`, loose.map((m) => bestFact(input.facts, m.key, m.location)));
+  if (loose.length) add("G-01", "unmatched", `Read by an agent, but not matched to a line in a document, so no rule uses it yet: ${named(loose)}. Check it against the document.`, loose.map((u) => u.fact));
   if (none.length || (!unread.length && !loose.length)) add("G-01", none.length ? "missing" : "pass", none.length ? `Missing: ${named(none)}.` : "Everything needed to quote is present.");
 
   const tiv = totalInsuredValue(facts);
-  if (tiv.used.length) add("G-02", tiv.total > LIMITS.underwriterTiv ? "refer" : "pass", `Total insured value is ${money(tiv.total)}. The underwriter limit is ${money(LIMITS.underwriterTiv)}.`, tiv.used);
+  const unsummed = locs.reduce((n, l) => n + waits(["building_value", "contents_value", "bi_value"], l).length, 0);
+  if (tiv.used.length) add("G-02", tiv.total > LIMITS.underwriterTiv ? "refer" : unsummed ? "unmatched" : "pass", `Total insured value is ${money(tiv.total)}${unsummed ? `, without ${unsummed === 1 ? "one amount that has" : `${unsummed} amounts that have`} to be checked first` : ""}. The underwriter limit is ${money(LIMITS.underwriterTiv)}.`, tiv.used);
 
   const occupancy = bestFact(facts, "occupancy");
   const needsSprinklers = /storage|warehouse|manufactur|process|print|wood|machine|plant|brew|bottl/i.test(occupancy?.value ?? "");
@@ -129,25 +142,26 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
     const hz = address ? hazardFor(address.value) : undefined;
     const zone = hz?.flood_zone ?? said?.norm;
     if (hz) prevails.add("flood_zone"); else prevails.delete("flood_zone");
-    if (!zone) { if (address) add("G-05", "missing", `No flood zone found for ${address.value}.`, [address]); continue; }
+    if (!zone) { if (address && usable(address)) add("G-05", "missing", `No flood zone found for ${address.value}.`, [address]); continue; }
     const differs = hz && said?.norm && hz.flood_zone !== said.norm;
     // A decline has to rest on something we are sure of. If the address or the zone could not be matched to a document, it is confirmed first.
     const basis = hz ? address! : said!, sure = basis.verified || !!basis.enteredBy, outside = /^[AV]/i.test(zone);
-    if (outside && !sure) { add("G-05", "missing", `Flood zone ${zone} would be outside appetite${at(l)}, but the ${hz ? "address" : "zone"} could not be matched to a document. Confirm it first.`, [address, said, hz?.ref]); continue; }
+    if (outside && !sure) { add("G-05", "unmatched", `Flood zone ${zone} would be outside appetite${at(l)}, but the ${hz ? "address" : "zone"} could not be matched to a document. Confirm it first.`, [address, said, hz?.ref]); continue; }
     if (!sure) continue; // G-01 already says that it has to be checked
     add("G-05", outside ? "decline" : "pass", `Flood zone ${zone}${at(l)}${hz ? " from the hazard service" : " as given by the broker"}.${differs ? ` The submission says ${said!.norm}.` : ""}`, [address, said, hz?.ref]);
   }
 
   const ls = lossSummary(losses, premiums);
   const unsure = [...losses, ...premiums].filter((x) => !x.verified && !x.enteredBy);
-  if (unsure.length) add("G-06", "refer", `${unsure.length === 1 ? "One amount" : `${unsure.length} amounts`} in the claims history could not be matched to the document, so the loss ratio can't be relied on. Check ${unsure.length === 1 ? "it" : "them"} first.`, unsure);
+  if (unsure.length) add("G-06", "unmatched", `${unsure.length === 1 ? "One amount" : `${unsure.length} amounts`} in the claims history could not be matched to the document, so the loss ratio can't be relied on. Check ${unsure.length === 1 ? "it" : "them"} first.`, unsure);
   else if (ls.ratio !== undefined) add("G-06", ls.ratio > LIMITS.lossRatio ? "refer" : "pass", `${money(ls.incurred)} of losses against ${money(ls.premium)} of premium over ${ls.years} years is ${Math.round(ls.ratio * 100)}%.`, [...losses, ...premiums]);
   const valued = bestFact(facts, "loss_run_valued");
   if (valued?.norm) {
     const days = Math.round((today.getTime() - Date.parse(valued.norm)) / 86_400_000);
     const short = ls.years < LIMITS.lossYears, old = days > LIMITS.lossRunDays;
     add("G-07", short || old ? "missing" : "pass", `Loss run covers ${ls.years} of ${LIMITS.lossYears} years and was valued ${days} days ago.`, [valued, ...premiums]);
-  } else add("G-07", "missing", "No dated loss run was supplied.");
+  } else if (waits(["loss_run_valued"]).length) add("G-07", ls.years < LIMITS.lossYears ? "missing" : "unmatched", `Loss run covers ${ls.years} of ${LIMITS.lossYears} years. Its date has to be checked against the document.`, [waits(["loss_run_valued"])[0].fact, ...premiums]);
+  else add("G-07", "missing", "No dated loss run was supplied.");
 
   const nh3 = bestFact(facts, "ammonia_lb");
   if (num(nh3) !== undefined) add("G-08", num(nh3)! > LIMITS.ammoniaLb ? "refer" : "pass", `Ammonia charge is ${num(nh3)!.toLocaleString("en-US")} lb.`, [nh3]);
@@ -176,6 +190,7 @@ const FOUND_BY_AGENT = ["G-13", "G-14", "G-15"];
  * What the agents may suggest. The guide settles this wherever it is clear, and the agent chooses only where it is not.
  * A decline in the guide is a decline. While anything is missing, or contradictory and not yet answered, the broker is asked first, even when another rule says refer. Asking the broker first needs something the guide calls missing, contradictory or in need of an answer.
  * A contradiction the broker has already answered is for a person to settle, so the broker is not asked again.
+ * A value that was read but not matched to a document is for a person to check. The broker is not asked for it, and it rules out a quote until then.
  * This limits the agents. A person can still refer, ask or decline as they see fit.
  */
 export function allowedActions(checks: Check[], findings: Finding[] = []): Action[] {
@@ -184,7 +199,7 @@ export function allowedActions(checks: Check[], findings: Finding[] = []): Actio
   if (has("missing") || has("conflict")) return ["ask_broker"];
   const found = findings.some((f) => f.sources.some((x) => x === "G-13" || (f.severity !== "info" && FOUND_BY_AGENT.includes(x))));
   if (found) return ["refer", "ask_broker"];
-  if (has("refer") || checks.some((c) => c.answered)) return ["refer"];
+  if (has("refer") || has("unmatched") || checks.some((c) => c.answered)) return ["refer"];
   return ["quote", "refer"];
 }
 

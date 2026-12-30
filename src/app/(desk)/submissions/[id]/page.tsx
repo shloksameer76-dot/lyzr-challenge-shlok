@@ -9,7 +9,7 @@ import { canGoOn, getRuns, savedFor } from "@/lib/agents/orchestrator";
 import { inPlaces, longDate } from "@/lib/schedule";
 import { DayError, usedUpToday } from "@/lib/limits";
 import { sampleMode } from "@/lib/gemini";
-import { conflictsIn, guidelineHit, lossSummary, missingFacts, totalInsuredValue } from "@/lib/guidelines";
+import { conflictsIn, guidelineHit, lossSummary, missingFacts, totalInsuredValue, unmatchedFacts } from "@/lib/guidelines";
 import { when } from "@/lib/priority";
 import { getAside, sampleReplyFor, unreadReply, getDocs, getEarlierResult, getRecord, getRun, getSubmission, isLive, listSubmissions, mayReopen, policyMessage, twinsOf, whyNot } from "@/lib/submissions";
 import { docWords } from "@/lib/words";
@@ -40,7 +40,7 @@ export default async function Page({ params, searchParams }: Params) {
     row, me: { id: user.id, name: user.name, role: user.role }, start: { tab: tab === "emails" || tab === "record" ? tab : "overview", src, send: !!send },
     docs: docs.map(({ id: key, ref, filename, lines }) => ({ id: key, ref, filename, lines, name: name(ref) })),
     run: run ? { version: run.version, status: run.status, stage: run.stage, stale: run.stale, error: run.error, note: run.note } : null, goOn: !!run && (run.status === "failed" || run.stale) && !!canGoOn(await getRuns(id), docs), again: !closed && run?.status === "done" && !sampleMode() && MAY_PREPARE.includes(user.role), noKey: !run && sampleMode() && !s.sample, live: isLive(result), result, saved: saved ? longDate(saved.readAt.slice(0, 10)) : null,
-    records: [...(result?.records ?? []), ...hazards, ...cited], conflicts: conflictsIn(facts), missing: facts.length ? missingFacts(facts) : [], guide: result ? guideRows(result, (ref) => docWords(docs, ref, row.first)) : [],
+    records: [...(result?.records ?? []), ...hazards, ...cited], conflicts: conflictsIn(facts), missing: facts.length ? missingFacts(facts) : [], check: unmatchedFacts(facts), guide: result ? guideRows(result, (ref) => docWords(docs, ref, row.first)) : [],
     totals: { value: totalInsuredValue(facts).total, ...lossSummary(result?.losses ?? [], result?.premiums ?? []) }, changes: earlier && result ? whatChanged(earlier, result) : [], twins: twins.map((t) => ({ id: t.id, broker: t.broker })),
     blocked: Object.fromEntries((["quote", "decline", "refer"] as Decision[]).map((d) => [d, result ? (whyNot(d, user, s, result, twins.length) ?? null) : null])) as FileProps["blocked"],
     mail: p.flatMap((e): FileProps["mail"] => e.type === "received" ? [{ who: `${s.contact}, ${s.broker}`, at: when(e.at), subject: s.subject, body: s.body, files: files(e.p.documents) }]

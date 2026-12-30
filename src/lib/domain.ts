@@ -38,13 +38,14 @@ export type Fact = Cite & {
   id: string; key: FactKey; location: number; value: string; norm: string;
   /** true when the quoted words were found in the document and carry the value */
   verified: boolean; problem?: string;
+  /** Where the agent said it was, when code found it on another line, or on none. */ said?: Cite;
   enteredBy?: Entered;
 };
-export type Loss = Cite & { id: string; date: string; line_of_business: string; description: string; incurred: number; verified: boolean; enteredBy?: Entered };
-export type Premium = Cite & { id: string; period: string; amount: number; verified: boolean; enteredBy?: Entered };
+export type Loss = Cite & { id: string; date: string; line_of_business: string; description: string; incurred: number; verified: boolean; said?: Cite; enteredBy?: Entered };
+export type Premium = Cite & { id: string; period: string; amount: number; verified: boolean; said?: Cite; enteredBy?: Entered };
 export type Note = Cite & { id: string; text: string; verified: boolean };
 
-export type CheckResult = "pass" | "refer" | "decline" | "missing" | "conflict";
+export type CheckResult = "pass" | "refer" | "decline" | "missing" | /** An agent read it, and code could not find it in a document. A person checks it. */ "unmatched" | "conflict";
 export type Check = { id: string; title: string; result: CheckResult; detail: string; sources: string[]; /** Set on a contradiction that the broker's reply has already answered. A person settles it, and nobody asks again. */ answered?: boolean };
 
 export type Finding = { id: string; severity: "info" | "attention" | "serious"; title: string; detail: string; sources: string[]; unsupported?: boolean };

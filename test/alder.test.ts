@@ -40,8 +40,8 @@ test("a value that matches no document cannot decide a rule", async () => {
   const r = (await subs.getRun(await add()))!.result, area = r.facts.find((f) => f.key === "area_sqft" && f.location === 2)!, off = { ...area, value: "38,200", norm: "38200", verified: false };
   const rules = (facts: typeof r.facts, more = {}) => guide.applyGuidelines({ ...r, ...more, facts, today: new Date() }), of = (cs: ReturnType<typeof rules>, x: string) => cs.filter((c) => c.id === x).map((c) => c.detail).join(" ");
   const beside = rules([...r.facts, { ...off, id: "F90", doc: "D1" }]); assert.match(of(beside, "G-03"), /38,000/); assert.ok(!/Area/.test(of(beside, "G-12")));
-  const alone = rules(r.facts.map((f) => (f.key === "area_sqft" && f.location === 2 ? off : f))); assert.ok(!/38,200/.test(of(alone, "G-03"))); assert.match(of(alone, "G-01"), /Could not be matched to a document.*area/i);
-  const claims = rules(r.facts, { losses: r.losses.map((l) => ({ ...l, verified: false })) }).find((c) => c.id === "G-06")!; assert.equal(claims.result, "refer"); assert.match(claims.detail, /could not be matched/);
+  const alone = rules(r.facts.map((f) => (f.key === "area_sqft" && f.location === 2 ? off : f))); assert.ok(!/38,200/.test(of(alone, "G-03"))); assert.match(of(alone, "G-01"), /not matched to a line in a document.*area/i);
+  const claims = rules(r.facts, { losses: r.losses.map((l) => ({ ...l, verified: false })) }).find((c) => c.id === "G-06")!; assert.equal(claims.result, "unmatched"); assert.match(claims.detail, /could not be matched/);
 });
 test("the broker is only asked what the guide needs", async () => {
   const { completeQuestions } = await import("../src/lib/agents/letter"), r = (await subs.getRun(await add()))!.result, extra = { question: "What safety measures have been taken in the taproom to prevent slip and fall accidents?", why: "", blocks_decision: false }, kept = (x: typeof r) => completeQuestions([extra], x, []).some((q) => /taproom/.test(q.question));
@@ -53,8 +53,8 @@ test("while something is missing the broker is asked first, whatever Triage says
   const held = holdToRules({ ...r.recommendation!, action: "refer", questions: [] }, r.checks, r.findings, r.facts, r), text = letter(held, "Alder Creek", "Nadia Osei").body;
   assert.equal(held.action, "ask_broker"); assert.equal(held.adjusted!.from, "refer"); assert.match(text, /roof/); assert.match(text, /Which is right\?/);
   assert.deepEqual(guide.allowedActions([...r.checks, { ...r.checks[0], id: "G-05", result: "decline" }]), ["decline"], "a decline still comes first");
-  // A panel report nobody could match is asked about too, though the guide does not always need it.
-  const odd = [...r.facts, { ...r.facts[0], id: "F90", key: "insulated_panels" as const, location: 0, value: "Yes", norm: "yes", verified: false }], all = holdToRules({ ...r.recommendation!, action: "refer", questions: [] }, guide.applyGuidelines({ ...r, facts: odd, today: new Date() }), [], odd, r); assert.ok(all.questions.some((q) => /panels/.test(q.question)), all.questions.map((q) => q.question).join());
+  // The broker has already sent a value that nobody could match, so it is ours to check.
+  const odd = [...r.facts, { ...r.facts[0], id: "F90", key: "insulated_panels" as const, location: 0, value: "Yes", norm: "yes", verified: false }], all = holdToRules({ ...r.recommendation!, action: "refer", questions: [] }, guide.applyGuidelines({ ...r, facts: odd, today: new Date() }), [], odd, r); assert.ok(all.questions.length > 1 && !all.questions.some((q) => /panels/.test(q.question)), all.questions.map((q) => q.question).join());
 });
 test("a person can go another way than the agents suggest, and the record says so", async () => {
   const last = async (id: string) => { const e = (await subs.getRecord(id)).events.at(-1)!; return { summary: e.summary, p: JSON.parse(e.payload) }; }, a = await add(); await subs.passToUnderwriter(a, maya);

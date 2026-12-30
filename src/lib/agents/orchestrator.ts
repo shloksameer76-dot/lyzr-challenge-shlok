@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { q, tx } from "../db";
 import { EMPTY_RESULT, isClosed, type AgentName, type RunResult, type StageInfo } from "../domain";
-import { GUIDELINE_VERSION, LEGAL, applyGuidelines, bestFact } from "../guidelines";
+import { GUIDELINE_VERSION, LEGAL, applyGuidelines, bestFact, unmatchedFacts } from "../guidelines";
 import { verifyAmount } from "../documents";
 import { plainResult } from "../words";
 import { keepEarlier } from "./keep";
@@ -62,13 +62,13 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
 
   let result = run.result, stage: AgentName = run.at;
   let words = <T extends Partial<RunResult>>(x: T): T => x;
-  const save = async (info: StageInfo, next: AgentName | null, patch: Partial<RunResult>, summary: string) => {
+  const save = async (info: StageInfo, next: AgentName | null, patch: Partial<RunResult>, summary: string, raw?: unknown) => {
     result = { ...result, ...patch, stages: [...result.stages, info] };
     await tx(async (t) => {
       const mine = await t("update runs set result = $2, stage = coalesce($3, stage), note = null, beat = now() where id = $1 and status = 'running' and holder = $4 returning id", [run.id, JSON.stringify(result), next, me]);
       if (!mine.length) throw new Replaced();
       await t("insert into prompts (hash, stage, body) values ($1,$2,$3) on conflict do nothing", [info.promptHash, info.name, PROMPT[info.name]]);
-      await append(t, submissionId, agent(info.name), "agent_finished", summary, { version: run.version, run: info, output: patch });
+      await append(t, submissionId, agent(info.name), "agent_finished", summary, { version: run.version, run: info, output: patch, ...(raw ? { raw } : {}) });
     });
     if (next) stage = next;
   };
@@ -78,13 +78,13 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
     const s = (await getSubmission(submissionId))!, docs = await getDocs(submissionId);
     words = (x) => plainResult(x, docs, s.contact.split(" ")[0], result.facts);
     if (run.fromDocs) {
-      const { stage: info, ...read } = await intakeAgent(docs);
+      const { stage: info, corrected, raw, ...read } = await intakeAgent(docs);
       const kept = keepEarlier(read.facts, run.before, docs), back = kept.length - read.facts.length, facts = [...kept, ...run.entered];
-      const bad = read.facts.filter((f) => !f.verified).length;
+      const bad = unmatchedFacts(facts).length;
       // An amount a person corrected stays corrected when the same line is read again.
       const mine = (x: { doc: string; line: number }) => run.amounts.find((a) => a.doc === x.doc && a.line === x.line);
       const losses = read.losses.map((l) => { const m = mine(l); return m && "incurred" in m ? { ...l, incurred: m.incurred, enteredBy: m.enteredBy } : l; }), premiums = read.premiums.map((p) => { const m = mine(p); return m && "amount" in m ? { ...p, amount: m.amount, enteredBy: m.enteredBy } : p; });
-      await save(info, "verification", { ...read, losses, premiums, facts, read: docs.map((x) => x.ref) }, `Read ${docs.length} documents and found ${read.facts.length} details${bad ? `. ${bad} could not be matched to the documents` : ""}${back ? `. ${back} from the read before ${back === 1 ? "was" : "were"} kept, because the documents still say so` : ""}`);
+      await save(info, "verification", { ...read, losses, premiums, facts, read: docs.map((x) => x.ref) }, `Read ${docs.length} documents and found ${read.facts.length} details${corrected ? `. Code put ${corrected} ${corrected === 1 ? "reference" : "references"} right` : ""}${bad ? `. ${bad} could not be matched to the documents, so a person checks ${bad === 1 ? "it" : "them"}` : ""}${back ? `. ${back} from the read before ${back === 1 ? "was" : "were"} kept, because the documents still say so` : ""}`, raw);
       await nameIt(submissionId, facts);
     }
     result = { ...result, unreadable: unreadable(docs), replied: repliedIn(docs) };
