@@ -15,8 +15,11 @@ export const rested = () => RESTING.clear();
 export const waits = new AsyncLocalStorage<(note: string | null) => Promise<void>>();
 /** The usual number of times an agent may go and look things up. After that it has to answer from what it has. */
 const MAX_LOOKUPS = 6, RETRY_MS = 4_000, ROUND_MS = 20_000;
-/** How long one request may take, and how long one agent may go on starting new ones. A slow model is left for the next one, not asked again. */
-const SLOW_MS = 40_000, AGENT_MS = 150_000;
+/**
+ * How long one request may take. A slow model is left for the next one, not asked again, and the last model left gets a little longer.
+ * After WRAP_MS an agent looks nothing more up and is not sent back to improve its answer. After AGENT_MS no other model is tried.
+ */
+const SLOW_MS = 25_000, LAST_MS = 40_000, WRAP_MS = 45_000, AGENT_MS = 90_000;
 
 export type Tool = { name: string; description: string; input: z.ZodType; run: (input: any) => unknown };
 export const defineTool = <T,>(name: string, description: string, input: z.ZodType<T>, run: (input: T) => unknown): Tool => ({ name, description, input, run });
@@ -84,7 +87,7 @@ export async function runAgent<T>(call: AgentCall<T>, send: Send = sendToGemini,
     if (out.has(model)) continue;
     if (first && Date.now() - t0 > AGENT_MS) throw first;
     if (round === 2 && i === models.findIndex((m) => !out.has(m))) { await waits.getStore()?.(`Every model is busy. Trying again in ${ROUND_MS / 1000} seconds.`); await pause(ROUND_MS); }
-    try { return { data: await converse(call, model, total, round === 1 ? 2 : 1, { send, slot, pause }), ...total }; } catch (e) {
+    try { return { data: await converse(call, model, total, round === 1 ? 2 : 1, { send, slot, pause }, { t0, ms: call.slowMs ?? (models.slice(i + 1).some((m) => !out.has(m)) ? SLOW_MS : LAST_MS) }), ...total }; } catch (e) {
       first ??= e;
       const poor = e instanceof AnswerError, absent = model !== MODEL && statusOf(e) === 404;
       // A bad request or a bad key would be refused by every model.
@@ -102,8 +105,9 @@ export async function runAgent<T>(call: AgentCall<T>, send: Send = sendToGemini,
  * One conversation: ask the model, run the tools it calls, and repeat until it answers in the agreed shape.
  * The conversation is kept here and sent each time (store: false), so Google keeps no copy for later turns.
  */
-async function converse<T>(call: AgentCall<T>, model: string, total: Total, tries: number, { send, slot, pause }: Deps): Promise<T> {
+async function converse<T>(call: AgentCall<T>, model: string, total: Total, tries: number, { send, slot, pause }: Deps, limit: { t0: number; ms: number }): Promise<T> {
   const history: Interactions.Step[] = [{ type: "user_input", content: [{ type: "text", text: call.user }] }];
+  const late = () => Date.now() - limit.t0 > WRAP_MS;
   let repairs = 0, reviewed = false;
 
   for (let lookups = 0, closed = false; ; ) {
@@ -118,7 +122,7 @@ async function converse<T>(call: AgentCall<T>, model: string, total: Total, trie
     for (let attempt = 0; !reply; attempt++) {
       await slot(undefined, (ms) => waits.getStore()?.(`Waiting for our limit on requests a minute. Carrying on in about ${Math.ceil(ms / 1000)} seconds.`));
       total.apiCalls++;
-      try { reply = await send(request, call.slowMs ?? SLOW_MS); } catch (e) {
+      try { reply = await send(request, limit.ms); } catch (e) {
         if (!canRetry(e) || attempt + 1 >= tries || usedUp(e) || tooSlow(e)) throw e;
         const ms = waitFor(e);
         if (ms > 10_000) throw e; // another model is quicker than a long wait
@@ -141,12 +145,12 @@ async function converse<T>(call: AgentCall<T>, model: string, total: Total, trie
         if (tool && input?.success) { result = await tool.run(input.data); total.toolCalls++; await call.onTool?.(c.name, input.data, result); }
         history.push({ type: "function_result", name: c.name, call_id: c.id, is_error: !input?.success, result: [{ type: "text", text: JSON.stringify(result) }] });
       }
-      if (++lookups >= (call.maxLookups ?? MAX_LOOKUPS)) { closed = true; history.push({ type: "user_input", content: [{ type: "text", text: "You have searched enough. Answer now, from what you have." }] }); }
+      if (++lookups >= (call.maxLookups ?? MAX_LOOKUPS) || late()) { closed = true; history.push({ type: "user_input", content: [{ type: "text", text: "You have searched enough. Answer now, from what you have." }] }); }
       continue;
     }
     if (reply.status !== "completed") throw new AnswerError(reply.status === "incomplete" ? "Gemini's answer was cut off before the end." : "Gemini stopped before it had finished.", String(reply.status));
     const parsed = parseJson(call.output, reply.output_text ?? "");
-    const wrong = parsed.ok && !reviewed ? (call.review?.(parsed.data) ?? null) : null;
+    const wrong = parsed.ok && !reviewed && !late() ? (call.review?.(parsed.data) ?? null) : null;
     if (parsed.ok && !wrong) return parsed.data;
     if (parsed.ok) {
       reviewed = closed = true; history.push({ type: "user_input", content: [{ type: "text", text: `${wrong} Send the full corrected JSON.` }] });

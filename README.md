@@ -81,6 +81,7 @@ The tests use a stand-in for Gemini, so they need no key.
 | `src/lib/figures.ts`, `src/lib/filters.ts` | Every number on Home, Submissions, Decision records, Reports and Intelligence, worked out once |
 | `src/lib/path.ts` | One submission followed through the agents, for Intelligence |
 | `src/lib/copy.ts`, `src/lib/view.ts`, `src/lib/words.ts` | The words people read |
+| `src/lib/agents/letter.ts` | Checks that the questions to the broker cover every gap and accuse nobody, and sets out the letter |
 | `src/components/`, `src/app/` | The screens |
 | `src/standins/` | Stand-ins for the policy system and hazard service |
 | `src/lib/sample-agents/` | Written sample results for when there is no key |

@@ -61,7 +61,7 @@ test("where the guide is clear, code settles the suggestion", async () => {
   const { gapsOf } = await import("../src/lib/view"), open = gapsOf({ ...k, recommendation: { ...k.recommendation!, action: "ask_broker" } }); assert.equal(open.title, "Another broker already has this business"); assert.equal(gapsOf(k).title, "Nothing");
   // If code has to ask the broker, there is something to send.
   const d = (await read("Marrow")).r, sent = holdToRules({ ...ask, action: "quote", questions: [], broker_email: { subject: "", body: "" } }, d.checks, d.findings, d.facts);
-  assert.equal(sent.action, "ask_broker"); assert.match(sent.broker_email.body, /1\. .+\n2\. /);
+  assert.equal(sent.action, "ask_broker"); assert.ok(sent.questions.length >= 2);
 });
 test("an answer that breaks a rule is sent back once", async () => {
   const { z } = await import("zod"), none = async () => {}; let n = 0;
@@ -145,10 +145,28 @@ test("agents write in codes, and the record shows names", async () => {
   const rows = (await import("../src/lib/view")).guideRows({ facts, checks: [{ id: "G-12", title: "Conflicting information", result: "conflict", detail: "Sprinklers at location 2: D2 says Full, D5 says Partial.", sources: [] }] } as any, (r) => r === "D2" ? "the building list" : "the letter");
   assert.equal(rows[0].text, "Sprinklers at Covington: the building list says Full, the letter says Partial.");
 });
-test("the letter to the broker is set out as a letter", async () => {
-  const { asLetter } = await import("../src/lib/agents/triage"), body = (t: string) => asLetter({ subject: "s", body: t }, "Nadia Osei", []).body;
-  const good = "Hi Nadia,\n\nThank you. Two things in 2024. We need:\n\n1. The roof year.\n2. Are sprinklers full?\n\nWe look forward to it.\n\nTarnfield Underwriting";
-  assert.equal(body("Thank you. Two things in 2024. We need: 1. The roof year. 2. Are sprinklers full? We look forward to it. Tarnfield Underwriting"), good); assert.equal(body(good), good, "a letter that is already set out is left alone"); assert.equal(body(""), "");
+test("the letter to the broker is set out by code", async () => {
+  const { letter } = await import("../src/lib/agents/letter"), q = (question: string, blocks_decision = true) => ({ question, why: "", blocks_decision }), rec = (action: string, ...questions: any[]) => ({ action, questions }) as any;
+  assert.deepEqual(letter(rec("ask_broker", q("When was the roof replaced?")), "Delmar Print Works", "Nadia Osei"), { subject: "Delmar Print Works: one question", body: "Hi Nadia,\n\nThank you for sending us Delmar Print Works. Before we can take it further, could you help with this?\n\nWhen was the roof replaced?\n\nYou can reply to this email.\n\nThank you,\nTarnfield Underwriting" });
+  assert.match(letter(rec("ask_broker", q("Useful?", false), q("Nadia’s reply says Full. Is it?")), "Delmar", "Nadia Osei").body, /\n\n1\. your reply says Full\. Is it\?\n2\. Useful\?\n\n/i);
+  assert.deepEqual([letter(rec("decline", q("x")), "D", "N").body, letter(rec("quote"), "D", "N").body], ["", ""]);
+});
+test("one letter asks for everything, and never accuses", async () => {
+  const { reviewQuestions, completeQuestions, tooPointed } = await import("../src/lib/agents/letter"), { r } = await read("Ridgeway"), q = (question: string) => ({ question, why: "", blocks_decision: true });
+  const short = r.checks.map((c) => (c.id === "G-07" ? { ...c, result: "missing" as const, detail: "Loss run covers 2 of 5 years." } : c)), state = { facts: r.facts, checks: short }, found = [{ id: "V1", severity: "serious" as const, title: "Cancelled before", detail: "", sources: ["P-20417", "G-14"] }];
+  const sharp = "Why did the application state there were no prior cancellations when one was cancelled in 2023?", wrong = reviewQuestions([q(sharp)], state, found)!;
+  assert.match(wrong, /loss run/); assert.match(wrong, /accusation/);
+  const fixed = completeQuestions([q(sharp)], state, found).map((x) => x.question); assert.ok(fixed.some((x) => /loss run/.test(x)) && fixed.some((x) => /tell us about any policy/.test(x))); assert.ok(!fixed.some((x) => tooPointed(x, found)));
+  assert.equal(reviewQuestions(fixed.map(q), state, found), null, "what code writes passes its own check");
+  assert.equal(tooPointed("Please explain the non-payment cancellation of the Ridgeway Food Processing policy in 2023.", found), true); assert.equal(tooPointed("Are you aware of a letter on file from another agency?"), true);
+  assert.equal(tooPointed("Could you tell us about any cancellation in the last five years?", found), false); assert.equal(tooPointed("Why was the building vacant in 2023?"), false);
+  // Every gap in the other samples is covered too, and several gaps in one building make one question.
+  const m = (await read("Marrow")).r, all = completeQuestions([], m, m.findings); assert.equal(reviewQuestions(all, m, m.findings), null); assert.ok(all.some((x) => /construction type, .+ for 1190 Alder/.test(x.question)), all.map((x) => x.question).join("|"));
+  const d = (await read("Delmar")).r; assert.equal(reviewQuestions(completeQuestions([], d, d.findings), d, d.findings), null);
+});
+test("a late agent answers with what it has", async () => {
+  const { z } = await import("zod"), none = async () => {}, now = Date.now; let clock = now(), n = 0; gem.rested();
+  try { Date.now = () => clock; const r = await gem.runAgent({ system: "s", user: "u", output: z.object({ a: z.string() }), review: () => "Better, please." }, async () => { n++; clock += 50_000; return { status: "completed", output_text: '{"a":"x"}', steps: [] } as any; }, none, none); assert.deepEqual([r.data.a, n], ["x", 1]); } finally { Date.now = now; }
 });
 test("a decision is sent to the policy system once, exactly as shown", async () => {
   const x = await id("Delmar"), s = await subs.getSubmission(x), run = (await subs.getRun(x))!, d = (await subs.getRecord(x)).events.findLast((e) => e.type === "decided")!;
@@ -322,9 +340,9 @@ test("a blank that was filled in is not a contradiction", async () => {
 test("a slow model is left at once, and an agent does not go on for ever", async () => {
   const { z } = await import("zod"), none = async () => {}, call = { system: "s", user: "u", output: z.object({ ok: z.boolean() }) }, asked: string[] = []; gem.rested();
   const slow = Object.assign(new Error("Request timed out"), { name: "APIConnectionTimeoutError" });
-  const r = await gem.runAgent(call, async (q: any, ms) => { asked.push(q.model); assert.equal(ms, 40_000); if (asked.length < 3) throw slow; return { status: "completed", output_text: '{"ok":true}', steps: [], model: q.model } as any; }, none, none);
+  const r = await gem.runAgent(call, async (q: any, ms) => { asked.push(q.model); assert.equal(ms, asked.length < 3 ? 25_000 : 40_000, "the last model left gets longer"); if (asked.length < 3) throw slow; return { status: "completed", output_text: '{"ok":true}', steps: [], model: q.model } as any; }, none, none);
   assert.deepEqual([asked.length, new Set(asked).size, r.data.ok], [3, 3, true]);
   gem.rested(); const now = Date.now; let clock = now(), n = 0;
-  try { Date.now = () => clock; await assert.rejects(gem.runAgent(call, async () => { n++; clock += 80_000; throw slow; }, none, none), /timed out/); } finally { Date.now = now; gem.rested(); }
+  try { Date.now = () => clock; await assert.rejects(gem.runAgent(call, async () => { n++; clock += 50_000; throw slow; }, none, none), /timed out/); } finally { Date.now = now; gem.rested(); }
   assert.equal(n, 2);
 });

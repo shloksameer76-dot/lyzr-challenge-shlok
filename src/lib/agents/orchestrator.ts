@@ -9,6 +9,7 @@ import { EMPTY_RESULT, isClosed, type AgentName, type RunResult, type StageInfo 
 import { GUIDELINE_VERSION, applyGuidelines, bestFact } from "../guidelines";
 import { plainResult } from "../words";
 import { keepEarlier } from "./keep";
+import { letter } from "./letter";
 import { NoKeyError, explain, sampleMode, waits } from "../gemini";
 import { SYSTEM, append, type Actor } from "../record";
 import { findSaved } from "../saved-runs";
@@ -16,7 +17,7 @@ import { UserError, getDocs, getRun, unreadable, getSubmission, type Run } from 
 import { INTAKE_PROMPT, intakeAgent } from "./intake";
 import { RISK_PROMPT, riskAgent } from "./risk";
 import { promptHash } from "./shared";
-import { TRIAGE_PROMPT, asLetter, holdToRules, triageAgent } from "./triage";
+import { TRIAGE_PROMPT, holdToRules, triageAgent } from "./triage";
 import { VERIFICATION_PROMPT, verificationAgent } from "./verification";
 
 const PROMPT: Partial<Record<AgentName, string>> = { intake: INTAKE_PROMPT, verification: VERIFICATION_PROMPT, risk: RISK_PROMPT, triage: TRIAGE_PROMPT };
@@ -100,6 +101,8 @@ export async function runPipeline(submissionId: string, by: Actor, reread: boole
       k = r;
     }
     const d = words(await triageAgent(result, findings, k, records, s));
+    const named = await getSubmission(submissionId);
+    d.recommendation.broker_email = letter(d.recommendation, named?.insured ?? "", s.contact);
     await save(d.stage, null, { recommendation: d.recommendation }, `Recommended: ${d.recommendation.headline}`);
 
     const start = bestFact(result.facts, "effective_date");
@@ -135,7 +138,7 @@ export async function applySaved(submissionId: string, by: Actor) {
   const { checks: _, ...rest } = { ...saved.result, facts: keepEarlier(saved.result.facts, before, docs) }, checks = applyGuidelines({ ...rest, today: new Date() });
   const result: RunResult = { ...rest, checks, guidelineVersion: GUIDELINE_VERSION, saved: { readAt: saved.readAt }, recommendation: rest.recommendation && holdToRules(rest.recommendation, checks, rest.findings, rest.facts) };
   Object.assign(result, plainResult(result, docs, to?.contact.split(" ")[0] ?? "", rest.facts));
-  if (result.recommendation && to) result.recommendation = { ...result.recommendation, broker_email: asLetter(result.recommendation.broker_email, to.contact, rest.facts) };
+  if (result.recommendation && to) result.recommendation = { ...result.recommendation, broker_email: letter(result.recommendation, (await getSubmission(submissionId))?.insured ?? "", to.contact) };
   await tx(async (t) => {
     const [s] = await t<{ status: any }>("select status from submissions where id = $1 for update", [submissionId]);
     if (!s || isClosed(s.status)) throw new UserError("This submission has been decided. It can no longer be changed.");

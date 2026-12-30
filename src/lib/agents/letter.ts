@@ -1,0 +1,77 @@
+/**
+ * The letter that asks the broker for what is missing. Triage writes the questions. Code makes sure none is left out,
+ * takes out anything that accuses or gives away our own records, and sets the letter out the same way each time.
+ */
+import { FACTS, type Check, type Fact, type FactKey, type Finding, type Question, type Recommendation } from "../domain";
+import { list } from "../format";
+import { conflictsIn, locationsOf, missingFacts } from "../guidelines";
+import { placeName } from "../schedule";
+
+const ASKS: Record<FactKey, [RegExp, string]> = {
+  insured_name: [/\bname\b|entity/, "the legal name"], business_description: [/operation|business do|describe|activit/, "a short description of what the business does"], occupancy: [/occup|operation|used? (for|of)|activit/, "what the buildings are used for"], effective_date: [/start|effective|inception/, "the date cover should start"], coverage_requested: [/cover(age)? .*(want|need|request)|which cover|lines/, "the cover wanted"],
+  prior_cancellation: [/cancel|non-?renew|not renewed/, "whether any policy was cancelled or not renewed in the last five years"], competing_insurers: [/other insurer|market/, "whether other insurers are looking at this"], ammonia_lb: [/ammonia/, "the amount of ammonia on site"], insulated_panels: [/panel/, "whether there are combustible insulated panels"], dust_collection: [/dust/, "the dust collection"], spray_booth: [/spray|booth/, "the spray booth"], loss_run_valued: [/loss (run|histor)|claims? (histor|record)/, "a loss run that covers the last five years and is dated within the last 90 days"],
+  address: [/address/, "the address"], construction: [/construct(ion|ed) (type|class)|type of construct|construction\b(?! (date|year))|built of/, "the construction type"], year_built: [/year (it was )?built|built|year of construction|construction (date|year)|age of/, "the year built"], area_sqft: [/area|square|sq ?ft|size/, "the floor area"], roof_year: [/roof/, "the year of the roof"], sprinklers: [/sprinkler/, "the sprinkler protection"], flood_zone: [/flood/, "the flood zone"],
+  building_value: [/value|insured amount/, "the building value"], contents_value: [/value|contents|insured amount/, "the contents value"], bi_value: [/income|interruption|value/, "the business income value"],
+};
+type State = { facts: Fact[]; checks: Check[] };
+/** part and where let several gaps in one building be asked for in a single question. */
+type Need = { met: (q: string) => boolean; question: string; why: string; part?: string; where?: string };
+
+/** Everything the guide calls missing or contradictory, with the question that would settle it. */
+export function needed({ facts, checks }: State, findings: Finding[] = []): Need[] {
+  const several = locationsOf(facts).length > 1, address = (l: number) => facts.find((f) => f.key === "address" && f.location === l)?.value ?? "", out: Need[] = [];
+  const names = (l: number) => [placeName(facts, l), ...address(l).split(",").slice(0, 2)].map((x) => x.trim().toLowerCase()).filter((x) => x.length > 2);
+  const about = (q: string, k: FactKey, l: number) => ASKS[k][0].test(q) && (!l || !several || names(l).some((n) => q.includes(n)) || new RegExp(`location ${l}\\b`).test(q) || /\b(each|every|all|both)\b/.test(q));
+  const at = (l: number) => (l && several ? ` for ${address(l).split(",").slice(0, 2).join(",").trim() || placeName(facts, l)}` : "");
+  const missing = missingFacts(facts).filter((m) => m.key !== "loss_run_valued");
+  for (const l of [...new Set(missing.map((m) => m.location))]) for (const m of missing.filter((x) => x.location === l)) out.push({ met: (q) => about(q, m.key, l), question: `Could you give us ${ASKS[m.key][1]}${at(l)}?`, why: "It is needed before a quote.", part: ASKS[m.key][1], where: at(l) });
+  for (const c of conflictsIn(facts)) out.push({ met: (q) => about(q, c.key, c.location), question: `The documents differ on ${ASKS[c.key][1]}${at(c.location)}: ${list([...new Map(c.facts.map((f) => [f.doc, `${f.doc} says ${f.value}`])).values()])}. Which is right?`, why: "The documents disagree." });
+  if (checks.some((c) => c.id === "G-07" && c.result === "missing")) out.push({ met: (q) => ASKS.loss_run_valued[0].test(q) || /\bloss(es)?\b.*(year|run)|years of .*(loss|claim)/.test(q), question: "Could you send a loss run that covers the last five years and is dated within the last 90 days?", why: "The claims history is too short or too old." });
+  const unread = checks.flatMap((c) => (c.id === "G-01" ? (/^Could not be read: (.+)\.$/.exec(c.detail)?.[1].split(", ") ?? []) : []));
+  for (const u of unread) out.push({ met: (q) => q.includes(u.toLowerCase()) || /could not (be )?(read|open)|new copy|resend|readable/.test(q), question: `We could not open ${u}. Could you send it again?`, why: "It has to be read before a quote." });
+  if (rests(findings, "G-14")) out.push({ met: (q) => ASKS.prior_cancellation[0].test(q), question: HISTORY, why: "Our own records say something else." });
+  if (rests(findings, "G-13")) out.push({ met: (q) => /broker of record|represent|appoint/.test(q), question: REPRESENT, why: "It has to be clear who represents the client." });
+  return out;
+}
+const rests = (findings: Finding[], rule: string) => findings.some((f) => f.sources.includes(rule) && (rule === "G-13" || f.severity !== "info"));
+const HISTORY = "Could you tell us about any policy that was cancelled or not renewed in the last five years, including under a former name, and what led to it?", REPRESENT = "Could you confirm that you represent this client, and send us the broker of record letter?";
+
+/** A question that sounds like an accusation, or that tells the broker what our own records or another broker told us. */
+export const tooPointed = (q: string, findings: Finding[] = []) =>
+  /\bwhy (did|does|was|were|is|has|have|had)\b[^?]*\b(application|state|stated|say|said|declare|disclose|mention|omit|list|include|claim)|undisclosed|not disclosed|fail(ed)? to (disclose|mention|declare|tell|state|include)|omitted|misrepresent|mislead|misled|conceal|(another|other|different) (broker|agency)\b|our (own )?(internal )?(records|system|files)|\bP-\d{3,}|\bS-\d{3,}/i.test(q)
+  || (rests(findings, "G-14") && ASKS.prior_cancellation[0].test(q.toLowerCase()) && /non-?payment|unpaid|\b20\d\d\b|\b(the|this) ([\w-]+ ){0,3}(cancellation|cancelled|non-?renewal)/i.test(q));
+
+/** What is wrong with the questions, in words the agent can act on. It gets one chance. */
+export function reviewQuestions(questions: Question[], state: State, findings: Finding[]): string | null {
+  const said = questions.map((q) => q.question.toLowerCase()), open = needed(state, findings).filter((n) => !said.some((q) => n.met(q))), sharp = questions.filter((q) => tooPointed(q.question, findings));
+  return [
+    open.length && `Nothing asks about: ${open.map((n) => n.question).join(" ")} Add these, in your own words, so that the broker is only written to once.`,
+    sharp.length && `These sound like an accusation or give away our own records or another broker: ${sharp.map((q) => q.question).join(" ")} Ask for context in a neutral way, without saying what we know.`,
+  ].filter(Boolean).join(" ") || null;
+}
+/** The same two rules, held to by code if the agent still did not. Gaps in one building are asked for together. */
+export function completeQuestions(questions: Question[], state: State, findings: Finding[], add = true): Question[] {
+  const need = needed(state, findings), out = questions.flatMap((q) => {
+    if (!tooPointed(q.question, findings)) return [q];
+    const t = q.question.toLowerCase(), swap = ASKS.prior_cancellation[0].test(t) ? HISTORY : /broker|represent|agency/.test(t) ? REPRESENT : need.find((n) => n.met(t))?.question;
+    return swap ? [{ ...q, question: swap }] : [];
+  }).filter((q, i, all) => all.findIndex((x) => x.question === q.question) === i);
+  const open = add ? need.filter((n) => !out.some((q) => n.met(q.question.toLowerCase()))) : [], seen = new Set<string>();
+  for (const n of open) {
+    if (n.part === undefined) { out.push({ question: n.question, why: n.why, blocks_decision: true }); continue; }
+    if (seen.has(n.where!)) continue;
+    seen.add(n.where!); out.push({ question: `Could you give us ${list(open.filter((x) => x.where === n.where && x.part).map((x) => x.part!))}${n.where}?`, why: n.why, blocks_decision: true });
+  }
+  return out;
+}
+
+/** The letter. The questions are the agent's, and everything around them is ours. */
+export function letter(rec: Recommendation, insured: string, contact: string): Recommendation["broker_email"] {
+  const first = contact.split(" ")[0], ask = [...rec.questions].sort((a, b) => Number(b.blocks_decision) - Number(a.blocks_decision)).map((q) => q.question.trim().replaceAll(`${first}’s `, "your ")), one = ask.length === 1;
+  if (rec.action === "decline" || !ask.length) return { subject: "", body: "" };
+  const lead = `${rec.action === "ask_broker" ? "Before we can take it further, could" : "Could"} you help with ${one ? "this" : "the following"}?`;
+  return {
+    subject: `${insured.trim() || "Your submission"}: ${one ? "one question" : `${ask.length} questions`}`,
+    body: [`Hi ${first},`, `Thank you for sending us ${insured.trim() || "this submission"}. ${lead}`, one ? ask[0] : ask.map((q, i) => `${i + 1}. ${q}`).join("\n"), one ? "You can reply to this email." : "You can reply to this email with all the answers together.", "Thank you,\nTarnfield Underwriting"].join("\n\n"),
+  };
+}
