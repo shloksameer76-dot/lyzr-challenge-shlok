@@ -1,30 +1,18 @@
 import Link from "next/link";
 import { TODAY } from "@/lib/copy";
 
-export type Waiting = { id: string; name: string; days: number; said: string; mine: boolean };
-const DAYS = 3, WIDTH = 17; // a label takes up about this share of the line
-
-/** Every broker still waiting for a first reply, placed by working days. It is also the queue: choosing a name puts that file on top. */
+export type Waiting = { id: string; name: string; days: number; waited: string; mine: boolean };
+/** Every broker still waiting for a first reply, longest at the top. It stands beside the open file and is also the queue: choosing a name opens that file. */
 export function WaitLine({ files, current }: { files: Waiting[]; current?: string }) {
-  const at = (d: number) => Math.min(d / DAYS, 1) * 100, ends: number[] = [];
-  const placed = [...files].sort((a, b) => a.days - b.days).map((f) => {
-    const x = at(f.days), left = x > 100 - WIDTH, from = left ? x - WIDTH : x;
-    let lane = ends.findIndex((e) => e <= from); if (lane < 0) lane = ends.length;
-    ends[lane] = from + WIDTH; return { ...f, x, lane, left };
-  });
-  if (!placed.length) return null;
+  const bands = [{ from: 2, to: Infinity, name: TODAY.bands[0], tone: "hot" }, { from: 1, to: 2, name: TODAY.bands[1], tone: "warm" }, { from: 0, to: 1, name: TODAY.bands[2], tone: "" }];
   return (
-    <section className="wait" aria-label={TODAY.line}>
+    <nav className="column" aria-label={TODAY.line}>
       <p className="label">{TODAY.line}</p>
-      <ol style={{ height: ends.length * 34 + 6 }}>
-        {placed.map((f) => (
-          <li key={f.id} className={`${f.days > 2 ? "hot" : f.days > 1 ? "warm" : ""} ${f.mine ? "" : "theirs"} ${f.left ? "flip" : ""}`} style={{ left: `${f.x}%`, bottom: 0, height: (f.lane + 1) * 34 }}>
-            {f.mine ? <Link href={`/?file=${f.id}`} scroll={false} aria-current={f.id === current ? "true" : undefined} title={f.said}>{f.name}</Link> : <span title={`${f.said}. ${TODAY.elsewhere}.`}>{f.name}</span>}
-          </li>
-        ))}
-      </ol>
-      <div className="axis" aria-hidden><i /><i /><i /></div>
-      <div className="ticks" aria-hidden><span>{TODAY.now}</span><span>{TODAY.target}</span><span>{TODAY.over}</span><span>{TODAY.past}</span></div>
-    </section>
+      {bands.map((b) => { const here = files.filter((f) => f.days >= b.from && f.days < b.to).sort((x, y) => y.days - x.days); return (
+        <section key={b.name} className={b.tone}><h2>{b.name}</h2>
+          <ul>{here.map((f) => <li key={f.id}>{f.mine ? <Link href={`/?file=${f.id}`} scroll={false} aria-current={f.id === current ? "true" : undefined}><strong>{f.name}</strong><span>{f.waited}</span></Link> : <span className="theirs"><strong>{f.name}</strong><span>{f.waited}</span></span>}</li>)}</ul>
+        </section>); })}
+      {files.some((f) => !f.mine) && <p className="small muted">{TODAY.faded}</p>}
+    </nav>
   );
 }

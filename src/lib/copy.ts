@@ -27,10 +27,10 @@ export const TODAY = {
   title: (role: Role, x: number, first?: string) => (!x ? "Desk clear" : `${{ assistant: `${x} to clear`, underwriter: `${x} to decide`, senior: n(x, "referral"), compliance: n(x, "decision") }[role]}. ${first} first.`),
   busy: "Reading the inbox", busyNote: "A minute or two per file. No need to wait here.", idle: "New submissions land here.",
   add: "Add a submission", open: "Open the file", decide: "Open and decide", check: "Open the record",
-  line: "How long brokers have waited", now: "Just in", target: "Target: day 1", past: "Day 3: where we were", over: "Day 2",
+  line: "How long brokers have waited", bands: ["Nearing day 3", "Past the one-day target", "Within a day"], faded: "Faded files are with someone else.", replied: "Broker has had a reply",
   blocking: "Blocking it", concern: "Before you pass it on", clear: "Nothing blocking. Check the details and pass it on.",
   referral: (by: string) => `${by} to you`, overLimit: "Over authority",
-  behind: "Behind it", elsewhere: "With someone else", since: "Since you left", more: (x: number) => `and ${x} more`,
+  behind: "Behind it", since: "Since you left", more: (x: number) => `and ${x} more`,
   draft: (first: string) => `Email to ${first}, drafted`, readDraft: "Read the email", latest: "Latest decision", latestAgainst: "Latest against the recommendation", saw: "Recommended", did: "Decided",
   keys: ["next file", "open"], sent: (business: string, first: string) => `Sent. ${business} is with ${first}.`,
 };

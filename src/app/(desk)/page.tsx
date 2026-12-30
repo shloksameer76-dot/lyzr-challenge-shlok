@@ -2,15 +2,14 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { KeepReading } from "@/components/keep-reading";
 import { Keys } from "@/components/keys";
-import { headline } from "@/components/rows";
 import { Seen } from "@/components/seen";
 import { TopFile } from "@/components/top-file";
 import { WaitLine } from "@/components/wait-line";
 import { requireUser } from "@/lib/auth";
-import { NAV, RECORDS, TODAY, waitingFor } from "@/lib/copy";
+import { NAV, RECORDS, TODAY } from "@/lib/copy";
 import { q } from "@/lib/db";
 import { ACTION_LABEL, MAY_PREPARE, isClosed, type Action, type Decision } from "@/lib/domain";
-import { ago, queueFor, urgency, waiting, workingDays } from "@/lib/priority";
+import { ago, queueFor, waiting, workingDays } from "@/lib/priority";
 import { getDocs, getRecord, listSubmissions } from "@/lib/submissions";
 
 export const metadata = { title: NAV.today };
@@ -29,27 +28,32 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   const since = events.filter((e) => Date.parse(e.at) > left && e.actor !== user.name && !(e.type === "received" && Date.parse(e.at) < Date.now() - 3_600_000)).filter((e, i, a) => a.findIndex((x) => x.submission_id === e.submission_id) === i && e.type !== "received");
   if (user.role === "compliance") return <Audit events={events} ids={all.map((s) => s.id)} />;
 
-  const mine = queueFor(user, all), top = mine.find((s) => s.id === file) ?? all.find((s) => s.id === file && s.status === "review" && s.run_status === "running" && user.role === "assistant") ?? mine[0], behind = mine.filter((s) => s !== top);
+  const mine = queueFor(user, all), top = mine.find((s) => s.id === file) ?? all.find((s) => s.id === file && s.status === "review" && s.run_status === "running" && user.role === "assistant") ?? mine[0];
   const reading = all.filter((s) => (s.status === "new" && s.run_status !== "failed") || s.run_status === "running");
   const next = MAY_PREPARE.includes(user.role) ? all.filter((s) => s.status === "new" && !s.run_status).map((s) => s.id) : [];
-  const line = all.filter((s) => !isClosed(s.status) && !s.first_response_at).map((s) => ({ id: s.id, name: short(s.insured), days: workingDays(new Date(s.received_at), new Date()), said: waitingFor(waiting(s)!), mine: mine.includes(s) }));
+  const line = all.filter((s) => !isClosed(s.status) && !s.first_response_at).map((s) => ({ id: s.id, name: short(s.insured), days: workingDays(new Date(s.received_at), new Date()), waited: waiting(s)!, mine: mine.includes(s) }));
   const docs = top ? Object.fromEntries((await getDocs(top.id)).map((d) => [d.ref, d.filename])) : {};
+  const answered = mine.filter((s) => s.first_response_at);
   const gone = all.find((s) => s.id === sentId && s.status === "broker");
   const sent = top && events.find((e) => e.type === "decided" && e.submission_id === top.id);
   return (
-    <div className="page desk-page">
+    <div className="page desk-page beside">
       <KeepReading next={next} active={all.some((s) => s.run_status === "running")} /><Seen name={key} />
       <Keys files={mine.map((s) => s.id)} current={top?.id} />
       <div className="head"><h1>{!mine.length && reading.length ? TODAY.busy : TODAY.title(user.role, mine.length, (mine[0]?.insured ?? "").split(" ")[0])}</h1><Link href="/submissions/new" className="btn">{TODAY.add}</Link></div>
       {gone && <p className="seal ok" role="status">{TODAY.sent(gone.insured, gone.contact.split(" ")[0])}</p>}
-      <WaitLine files={line} current={top?.id} />
-      {top ? <TopFile key={top.id} s={top} role={user.role} docs={docs} referral={sent ? { by: sent.actor, reason: JSON.parse(sent.payload).reason } : undefined} />
-        : <p className="muted lead">{reading.length ? TODAY.busyNote : TODAY.idle}</p>}
-      <div className="under">
-        {behind.length > 0 && <section><p className="label">{TODAY.behind}</p><ul className="stack-list">{behind.map((s) => <li key={s.id}><Link href={`/?file=${s.id}`} scroll={false}><strong>{s.insured}</strong><span>{headline(s)}</span><span className={urgency(s).late ? "late" : "muted"}>{waiting(s) ?? ago(s.received_at)}</span></Link></li>)}</ul></section>}
-        {since.length > 0 && <section><p className="label">{TODAY.since}</p><ul className="since">{since.slice(0, 5).map((e) => <li key={e.submission_id}><Link href={`/submissions/${e.submission_id}`}><strong>{e.insured}</strong></Link> <span className="muted">{SAY[e.type](e)}{e.role !== "system" ? `, ${e.actor.split(" ")[0]}` : ""}</span></li>)}</ul></section>}
+      <div className="split">
+        <div className="rail">
+          <WaitLine files={line} current={top?.id} />
+          {answered.length > 0 && <nav className="column"><section><h2>{TODAY.replied}</h2><ul>{answered.map((s) => <li key={s.id}><Link href={`/?file=${s.id}`} scroll={false} aria-current={s === top ? "true" : undefined}><strong>{short(s.insured)}</strong></Link></li>)}</ul></section></nav>}
+        </div>
+        <div className="main-col">
+          {top ? <TopFile key={top.id} s={top} role={user.role} docs={docs} referral={sent ? { by: sent.actor, reason: JSON.parse(sent.payload).reason } : undefined} />
+            : <p className="muted lead">{reading.length ? TODAY.busyNote : TODAY.idle}</p>}
+          {since.length > 0 && <section><p className="label">{TODAY.since}</p><ul className="since">{since.slice(0, 5).map((e) => <li key={e.submission_id}><Link href={`/submissions/${e.submission_id}`}><strong>{e.insured}</strong></Link> <span className="muted">{SAY[e.type](e)}{e.role !== "system" ? `, ${e.actor.split(" ")[0]}` : ""}</span></li>)}</ul></section>}
+          {mine.length > 1 && <p className="keys small muted"><kbd>J</kbd> {TODAY.keys[0]} &nbsp; <kbd>Enter</kbd> {TODAY.keys[1]}</p>}
+        </div>
       </div>
-      {mine.length > 1 && <p className="keys small muted"><kbd>J</kbd> {TODAY.keys[0]} &nbsp; <kbd>Enter</kbd> {TODAY.keys[1]}</p>}
     </div>
   );
 }
