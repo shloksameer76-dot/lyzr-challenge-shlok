@@ -2,6 +2,8 @@
 
 Commercial insurance submissions, prepared for an underwriter's decision. Built for the Lyzr product builder challenge. The client, Tarnfield Commercial Insurance, and every business, broker and document here are fictional.
 
+**Try it live: https://lyzr-challenge-shlok.vercel.app**
+
 A broker's email and attachments go in. Agents read them, compare the documents, check Tarnfield's own records and appetite guide, and draft the email for anything missing. A person corrects, asks, quotes, declines or refers, and the record keeps what was used, what was suggested, who decided and why.
 
 ## Run it
@@ -33,8 +35,8 @@ The strip on top belongs to the demo. It switches between the four people, and *
 
 1. **Maya** approves the email about Delmar Print Works. A sample reply arrives a few seconds later and the agents read it.
 2. The reply and the covering note disagree about the sprinklers in Akron. Maya chooses which is right and says why.
-3. Maya passes it to **Rob**, who quotes, declines or refers, with a reason.
-4. If Rob refers it, **Ingrid** decides.
+3. Maya passes it to **Rob**. He can't quote this one, because Akron is only part sprinklered. He refers it to Ingrid, or declines it, with a reason.
+4. If Rob refers it, **Ingrid** decides. She can quote it.
 5. **Samuel** opens the record: what was used, what was suggested, who decided and why.
 
 A file with an answer to settle comes first for Maya, then the others a broker has replied to, then the rest in order of how long the broker has waited, other insurers and the start date (`src/lib/priority.ts`).
@@ -92,7 +94,6 @@ The appetite guide is applied by code, never by a model. The agents suggest. Onl
 - Marrow Street Logistics opens as a finished sample record. The agents' two reads of it are real saved runs. The steps by Maya and Rob, including Maya's correction and Rob's decision, were written for the sample and the record says so.
 - There are no passwords. You choose which of the four people to be, because this is a demo. `DEMO_PASSWORD` puts one password in front of it.
 - Text in a broker's document is evidence, never an instruction. One sample tries to instruct the reviewer, and the agents report it.
-
 - The policy system and the hazard service are stand-ins with a few made-up records (`src/standins/`). The agents really search them.
 - When a person changes a value, the documents' own value stays beside it. When a person checks a value and keeps it, the record says "Confirmed by".
 
