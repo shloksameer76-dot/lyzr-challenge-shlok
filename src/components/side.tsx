@@ -13,6 +13,6 @@ export function Side({ name, title, open, mine, brokers, unread, waiting, compli
   return <aside className="side"><Link href="/" className="brand" style={{ color: "var(--nv)", height: "auto", padding: "4px 8px 14px" }}><Brand /></Link><div className="co">Tarnfield Commercial</div>
     {big("/", "house", "Home")}{big("/intelligence", "workflow", "Intelligence", 0, path.startsWith("/intelligence") || path === "/ask")}{big("/inbox", "mail", "Shared inbox")}<hr />
     <div className="grp"><Link href="/submissions"><Ic n="inbox" s={14} />Submissions</Link>{sub("", "All open", open)}{!compliance && sub("mine", "Needs you", mine)}{sub("brokers", "With brokers", brokers)}</div><hr />
-    {big("/records", "scroll-text", "Decision records", compliance ? unread : 0)}{(role === "assistant" || compliance) && big("/policy", "send", "Policy system", compliance ? 0 : waiting)}{role !== "assistant" && big("/reports", "chart-column", "Reports")}{big("/guide", "book-open", "Appetite guide")}
+    {big("/records", "scroll-text", "Decision records", compliance ? unread : 0)}{(role === "assistant" || compliance) && big("/policy", "send", "Policy system", compliance ? 0 : waiting)}{big("/reports", "chart-column", "Reports")}{big("/guide", "book-open", "Appetite guide")}
     <div className="me"><Av name={name} /><span>{name}<br /><span className="mut sm">{title}</span></span></div></aside>;
 }
