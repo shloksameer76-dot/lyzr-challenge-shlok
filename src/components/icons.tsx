@@ -27,8 +27,9 @@ const P = {
 };
 export type IconName = keyof typeof P;
 export const Ic = ({ n, s = 16 }: { n: IconName; s?: number }) => <svg aria-hidden="true" width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: P[n] }} />;
-export const Mark = () => <svg width="20" height="20" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 4h9l7 7-7 7H3l5-7z" fill="currentColor" /></svg>;
+/** A hill above its waterline: a tarn is a mountain lake. */
+export const Mark = () => <svg width="24" height="24" viewBox="0 0 22 22" aria-hidden="true"><path d="M2.5 11 9 3.5l3.4 4L14 5.8l5.5 5.2z" fill="currentColor" /><path d="M2.5 14h17M7 17.5h8" stroke="currentColor" strokeWidth="1.5" /></svg>;
 /** The mark and the name, with what the app is for set quieter beside it. */
-export const Brand = () => <><Mark /><span>{NAME} <span className="for">{PURPOSE}</span></span></>;
+export const Brand = () => <><Mark /><span className="logo">{NAME} <span className="for">{PURPOSE}</span></span></>;
 /** Marks anything an agent wrote or read. */
 export const Ai = ({ flush = false }: { flush?: boolean }) => <svg className="ai" style={flush ? { margin: 0 } : undefined} width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><g fill="currentColor"><circle cx="6" cy="1.5" r="1.1" /><circle cx="6" cy="10.5" r="1.1" /><circle cx="1.5" cy="6" r="1.1" /><circle cx="10.5" cy="6" r="1.1" /><circle cx="6" cy="6" r="1.4" /><circle cx="2.8" cy="2.8" r=".9" /><circle cx="9.2" cy="9.2" r=".9" /><circle cx="9.2" cy="2.8" r=".9" /><circle cx="2.8" cy="9.2" r=".9" /></g></svg>;

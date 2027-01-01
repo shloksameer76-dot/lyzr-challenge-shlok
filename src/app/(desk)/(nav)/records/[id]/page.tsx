@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Fragment } from "react";
-import { Ai } from "@/components/icons";
+import { Ai, Brand } from "@/components/icons";
 import { MarkRead } from "@/components/mark-read";
 import { PrintButton } from "@/components/print-button";
 import { requireUser } from "@/lib/auth";
@@ -30,7 +30,7 @@ export default async function Record({ params }: { params: Promise<{ id: string 
   /** The questions in an email to the broker. One without numbered questions is shown whole. */
   const questions = (body: string) => { const n = body.split("\n").filter((x) => /^\d+\. /.test(x)); return n.length ? n : [body]; };
   const src = (f: { id: string; doc: string; line: number }) => <Link className="src sm" style={{ marginLeft: 8 }} href={`/submissions/${id}?src=${f.id}`}>{name(f.doc)}, line {f.line}</Link>;
-  return <main className="pg" id="main"><div className="in"><span className="mut"><Link className="src" style={{ color: "inherit" }} href="/records">Decision records</Link></span>
+  return <main className="pg" id="main"><div className="in"><div className="brand onprint"><Brand /></div><span className="mut"><Link className="src" style={{ color: "inherit" }} href="/records">Decision records</Link></span>
     <div className="hh"><h1>{s.insured}</h1><span className="noprint" style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>{!earlier && <a className="btn" href={`/api/records/${id}`}>Download data</a>}<PrintButton />{user.role === "compliance" && s.status !== "referred" && s.status !== "escalated" && s.status !== "underwriter" && (read ? <span className="tag g" style={{ height: 36 }}>Read by you</span> : <MarkRead id={id} />)}</span></div>
     <p style={{ fontSize: "var(--h)", lineHeight: "26px" }}>{DONE[act]} by {d.actor}, {when(d.at)}. {act === d.p.recommended ? "The agents suggested the same." : d.p.differs ? `The agents suggested: ${suggests(d.p.recommended, first)}${late.length ? `, before ${late[0].actor.split(" ")[0]} changed ${what(late[0]).toLowerCase()}` : ""}.` : "The agents suggested a referral, and an underwriter referred it."}</p>
     {s.sample === FINISHED && <p className="mut" style={{ marginTop: 10 }}>This is a sample record. The business and its documents are made up. The agents’ reads are real, saved {r?.saved ? `on ${longDate(r.saved.readAt.slice(0, 10))}` : "earlier"}. The steps by Maya and Rob were written for the sample.</p>}
