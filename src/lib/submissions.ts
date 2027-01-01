@@ -5,7 +5,7 @@ import path from "node:path";
 import { q, tx, type Q } from "./db";
 import { ACTION_LABEL, FACTS, MAY_DECIDE, MAY_PREPARE, USERS, isClosed, type Action, type Decision, type Doc, type Fact, type FactKey, type RunResult, type Status, type User } from "./domain";
 import { ACCEPTED, MAX_FILE_BYTES, cleanNorm, readLines, sha256 } from "./documents";
-import { GUIDELINE_VERSION, LIMITS, refersTo, valueInDoubt, allowedActions, applyGuidelines, bestFact, factsFor, lossSummary, totalInsuredValue, unmatchedFacts } from "./guidelines";
+import { GUIDELINE_VERSION, LIMITS, refersTo, valueDisputed, valueInDoubt, allowedActions, applyGuidelines, bestFact, factsFor, lossSummary, totalInsuredValue, unmatchedFacts } from "./guidelines";
 import { sampleMode } from "./gemini";
 import { findSaved, lastRead } from "./saved-runs";
 import { placeName } from "./schedule";
@@ -373,7 +373,7 @@ export function policyEntryFields(result: RunResult) {
   const each = (k: FactKey) => locs.map((l) => bestFact(result.facts, k, l)?.value ?? "missing").join("; ");
   return {
     Insured: v("insured_name"), Business: v("business_description"), "Cover requested": v("coverage_requested"), "Cover starts": bestFact(result.facts, "effective_date")?.norm ?? "",
-    "Insured value": tiv.used.length ? `$${tiv.total.toLocaleString("en-US")}` : "", Addresses: each("address"), "Year built": each("year_built"), Sprinklers: each("sprinklers"),
+    "Insured value": tiv.used.length ? `$${tiv.total.toLocaleString("en-US")}${valueDisputed(result.facts) ? ", not confirmed" : ""}` : "", Addresses: each("address"), "Year built": each("year_built"), Sprinklers: each("sprinklers"),
     Claims: ls.years ? `${result.losses.length} in ${ls.years} years, $${ls.incurred.toLocaleString("en-US")}` : "",
   };
 }
@@ -531,6 +531,7 @@ export function whyNot(d: Decision, user: User, s: Pick<Submission, "status">, r
   const above = user.role === "senior" || user.role === "chief";
   if (s.status === "escalated" && user.role !== "chief") return "This is with the Chief Underwriting Officer.";
   if (s.status === "referred" && !above) return "This is with the senior underwriter.";
+  if (d === "quote" && valueDisputed(result.facts)) return "The insured value is not confirmed. The broker has to say which is right first.";
   if (d === "quote" && above && valueInDoubt(result.facts)) return "The insured value is not settled. Check it against the documents first.";
   if (d === "quote" && user.role === "senior" && totalInsuredValue(result.facts).total > LIMITS.seniorTiv) return "The insured value is above your limit. You can refer it.";
   if (d === "quote" && twins && !above) return "Another broker sent this business too. You can refer it.";

@@ -3,7 +3,7 @@
  * Gemini is asked first. This is only for when it is busy, too slow, used up for the day, or gives an answer that does not hold up, and the answer says so.
  */
 import type { Figures } from "../figures";
-import { DONE, count, list, money, suggests } from "../format";
+import { DONE, count, list, money, worth, suggests } from "../format";
 import type { Row } from "../view";
 import { queue } from "./desk-facts";
 import type { Answer, Source } from "./intelligence";
@@ -25,7 +25,7 @@ export function fromFigures(question: string, F: Figures): Pick<Answer, "answer"
   }
   if (/^(which|what) submissions are over (the|our) \$10m limit\??$/i.test(t)) {
     const rows = F.open.filter((r) => r.limit);
-    return { answer: rows.length ? `${count(rows.length, "open submission")} ${rows.length === 1 ? "is" : "are"} over the $10m limit: ${list(rows.map((r) => `${r.insured} at ${money(r.value)}, with ${r.holderName}`))}.` : "No open submission is over the $10m limit.", sources: rows.length ? rows.map(src) : [DESK] };
+    return { answer: rows.length ? `${count(rows.length, "open submission")} ${rows.length === 1 ? "is" : "are"} over the $10m limit: ${list(rows.map((r) => `${r.insured} at ${worth(r)}, with ${r.holderName}`))}.` : "No open submission is over the $10m limit.", sources: rows.length ? rows.map(src) : [DESK] };
   }
   const miss = /^what is (.+?) (?:still )?missing\??$/i.exec(t), open = miss && named(F.open, miss[1]);
   if (open) {

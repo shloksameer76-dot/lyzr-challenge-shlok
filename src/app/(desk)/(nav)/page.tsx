@@ -12,7 +12,7 @@ import { HELEN, INGRID, MAYA, ROB, getDesk, getFigures, time } from "@/lib/desk"
 import type { User } from "@/lib/domain";
 import { total as sum } from "@/lib/figures";
 import { getRecord } from "@/lib/submissions";
-import { DONE, cap, count, list, money, monthDay, needs, nextStep, suggests, word, type Row } from "@/lib/view";
+import { DONE, cap, count, list, money, worth, monthDay, needs, nextStep, suggests, word, type Row } from "@/lib/view";
 
 export const metadata = { title: "Home" };
 type Card = [label: string, title: string, text: string, href: string];
@@ -49,7 +49,7 @@ export default async function Home() {
   /** Says why the first one comes first, in the terms the order is worked out from. */
   const start = (r: Row) => <>Start with {r.insured}. {r.reading === "failed" ? "The agents could not finish reading it" : user.role === "assistant" && r.replied ? `${r.first} has replied, ${r.settle ? "and one answer is yours to choose" : "so it can move on"}` : <>The broker has waited {r.waited}{r.reasons.length ? `${r.reasons.length > 1 ? "," : " and"} ${list(r.reasons)}` : ""}</>}.</>;
   let h = "", day: React.ReactNode = "", btn: [string, string] | null = null, nums = total, body: React.ReactNode = null, groups: [string, Line[]][] = [];
-  const row = (r: Row, text: React.ReactNode, button: React.ReactNode) => <div className="it" key={r.id}><div><Link className="nm" href={href(r)}>{r.insured}</Link> <span className={r.late ? "red" : "mut"} style={{ marginLeft: 6 }}>{r.value ? `${money(r.value)}, ` : ""}waiting {r.waited}</span><WaitBar days={r.days} />{above && <span className="mut sm" style={{ display: "block" }}>{r.broker}{r.starts ? `, cover starts ${monthDay(r.starts)}` : ""}</span>}<p>{text}{r.nudged && <> <span className="tag a">{r.holder === user.id ? "You were reminded" : "Reminder sent"}</span></>}</p></div>{button}</div>;
+  const row = (r: Row, text: React.ReactNode, button: React.ReactNode) => <div className="it" key={r.id}><div><Link className="nm" href={href(r)}>{r.insured}</Link> <span className={r.late ? "red" : "mut"} style={{ marginLeft: 6 }}>{r.value ? `${worth(r)}, ` : ""}waiting {r.waited}</span><WaitBar days={r.days} />{above && <span className="mut sm" style={{ display: "block" }}>{r.broker}{r.starts ? `, cover starts ${monthDay(r.starts)}` : ""}</span>}<p>{text}{r.nudged && <> <span className="tag a">{r.holder === user.id ? "You were reminded" : "Reminder sent"}</span></>}</p></div>{button}</div>;
   const higher: [string, Line[]][] = [HELEN, INGRID].map((u) => [`With ${u.name}`, held(u.id).map(line)]);
   const open_ = (r: Row, t: string) => <Link className="btn" href={`${href(r)}${user.role !== "assistant" ? "" : r.settle ? "?go=settle" : r.tab === "emails" ? "?tab=emails" : ""}`}>{t}</Link>;
   const idea = (r: Row) => r.referredBy && r.act === "refer" ? <>{r.referredBy.split(" ")[0]} referred it to you. {r.why}</> : <><Ai />Agents suggest: {suggests(r.act, r.first)}. {r.why}</>;
@@ -78,7 +78,7 @@ export default async function Home() {
     const { against } = F, broken = (await Promise.all(ids.map(async (id) => (await getRecord(id)).check.ok))).filter((ok) => !ok).length, t = top?.decided;
     h = n ? `${word(n)} ${n === 1 ? "record" : "records"} to read.` : "You’ve read everything."; day = t ? <>Start with {top.insured}. {t.by.split(" ")[0]} {DONE[t.act].toLowerCase()} it{t.differs ? <> when the agents suggested {({ quote: "quoting", decline: "declining", refer: "referring it", ask_broker: "asking the broker first" })[t.suggested]}</> : ""}.</> : "New decisions appear here as they are made."; btn = n ? ["Read the record", next.path] : null;
     nums = [[week.length, "Decided this week", "/records?show=week"], [against.length, "Went against the agents", "/records?show=againstweek", against.length > 0], [F.decided.filter((d) => !d.decided.reason).length, "Missing a reason", "/records?show=noreason"], [broken, "Altered after the decision", "/records?show=changed", broken > 0]];
-    body = mine.map((r) => <div className="it" key={r.id}><div><Link className="nm" href={`/records/${r.id}`}>{r.insured}</Link> <span className="mut" style={{ marginLeft: 6 }}>{money(r.value)}, {DONE[r.decided!.act].toLowerCase()} {r.decided!.on}</span><p><Ai />Agents suggested: {suggests(r.decided!.suggested)}. {r.decided!.by.split(" ")[0]} wrote: “{r.decided!.reason}”</p></div><Link className="btn" href={`/records/${r.id}`}>Read the record</Link></div>);
+    body = mine.map((r) => <div className="it" key={r.id}><div><Link className="nm" href={`/records/${r.id}`}>{r.insured}</Link> <span className="mut" style={{ marginLeft: 6 }}>{worth(r)}, {DONE[r.decided!.act].toLowerCase()} {r.decided!.on}</span><p><Ai />Agents suggested: {suggests(r.decided!.suggested)}. {r.decided!.by.split(" ")[0]} wrote: “{r.decided!.reason}”</p></div><Link className="btn" href={`/records/${r.id}`}>Read the record</Link></div>);
     groups = [[`With ${ROB.name}`, held(ROB.id).map(line)], ...higher];
   }
   const others = groups.filter((g) => g[1].length);

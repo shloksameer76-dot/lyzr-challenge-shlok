@@ -1,7 +1,7 @@
 /** Turns a stored submission into the lines people read. Everything here is worked out from the file, so it is the same for a sample and for a submission added a minute ago. */
 import { WHY } from "./copy";
 import { FACTS, USERS, isClosed, type Action, type Check, type Decision, type Fact, type FactKey, type RunResult, type Status, type User } from "./domain";
-import { LIMITS, bestFact, conflictsIn, lossSummary, missingFacts, totalGap, totalInsuredValue, unmatchedFacts } from "./guidelines";
+import { LIMITS, bestFact, conflictsIn, lossSummary, missingFacts, totalGap, totalInsuredValue, unmatchedFacts, valueDisputed } from "./guidelines";
 import { daysWaiting, urgency, workingDays } from "./priority";
 import { locations, placeName } from "./schedule";
 import type { ListRow } from "./submissions";
@@ -78,7 +78,7 @@ function gapLine(r: RunResult, replied: boolean, first: string): string {
 
 export type Row = {
   id: string; insured: string; kind: string; broker: string; contact: string; first: string; status: Status; holder: "u1" | "u2" | "u3" | "u5" | "broker" | null; holderName: string; /** Who referred it, while it waits for the person it was referred to. */ referredBy: string | null;
-  value: number; limit: boolean; days: number; late: boolean; waited: string; starts: string | null; firstAnswer: number | null; answeredAt: string | null;
+  value: number; /** The documents disagree about the insured value. */ unsure: boolean; limit: boolean; days: number; late: boolean; waited: string; starts: string | null; firstAnswer: number | null; answeredAt: string | null;
   /** null once it has been read */
   reading: "running" | "failed" | "waiting" | null; error: string | null; stale: boolean;
   act: Action | null; why: string; line: string; gap: Gap; step: string; tab: "overview" | "emails"; asks: boolean; settle: boolean; replied: boolean; nudged: boolean; reasons: string[];
@@ -93,7 +93,7 @@ export function toRow(s: ListRow, all: ListRow[], now = new Date()): Row {
   const u = urgency(s, now), reasons = [...(u.rivals ? [WHY.rivals] : []), ...(u.starts !== undefined && u.starts <= 30 ? [WHY.starts(u.starts)] : [])];
   return {
     id: s.id, insured: s.insured || "Name not read yet", kind: kindOf(s), referredBy: s.status === "referred" || s.status === "escalated" ? (d?.by ?? null) : null, broker: s.broker, contact: s.contact, first, status: s.status, holder: h === "broker" ? "broker" : ((h?.id as "u1") ?? null), holderName: h === "broker" ? s.contact : (h?.name ?? ""),
-    value, limit: value > LIMITS.underwriterTiv, days, late, waited: span(days), starts: s.effective_date, firstAnswer: s.first_response_at ? workingDays(new Date(s.received_at), new Date(s.first_response_at)) : null, answeredAt: s.first_response_at ? new Date(s.first_response_at).toISOString() : null,
+    value, unsure: !!r && valueDisputed(r.facts), limit: value > LIMITS.underwriterTiv, days, late, waited: span(days), starts: s.effective_date, firstAnswer: s.first_response_at ? workingDays(new Date(s.received_at), new Date(s.first_response_at)) : null, answeredAt: s.first_response_at ? new Date(s.first_response_at).toISOString() : null,
     reading, error: s.run_error, stale: !!s.stale, act: done ? (rec?.action ?? null) : null, why: r && done ? whyLine(r, twin) : "", line: r && done ? gapLine(r, replied, first) : reading === "failed" ? `The agents stopped. ${s.run_error ?? ""}` : "The agents are reading it.",
     gap, settle, asks, replied, nudged: s.nudged, reasons, tab: asks ? "emails" : "overview", step: reading === "failed" ? "Try again" : reading ? "Open" : s.stale ? "Check again" : asks ? `Email ${s.contact}` : settle ? "Choose the answer" : gap.check ? "Check the values" : "Pass on", docs: s.docs,
     decided: d && isClosed(s.status) ? { took: workingDays(new Date(s.received_at), new Date(d.at)), act: d.decision, suggested: d.recommended, by: d.by, reason: d.reason, at: d.at, differs: d.differs, read: s.read_by_compliance, on: dayName(d.at, now), earlier: s.sample === "earlier" } : null,

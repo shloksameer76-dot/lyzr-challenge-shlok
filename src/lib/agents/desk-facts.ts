@@ -4,8 +4,8 @@
  */
 import type { Premium, RunResult } from "../domain";
 import type { Figures } from "../figures";
-import { DONE, dollars, money, span, suggests } from "../format";
-import { LIMITS, bestFact, lossSummary, totalInsuredValue } from "../guidelines";
+import { DONE, dollars, money, worth, span, suggests } from "../format";
+import { LIMITS, bestFact, lossSummary, totalInsuredValue, valueDisputed } from "../guidelines";
 import { total } from "../figures";
 import { searchPolicySystem } from "../../standins/policy-system";
 import type { RecordHit } from "../domain";
@@ -16,7 +16,7 @@ const days = (n: number | null) => (n === null ? "none yet" : `${+n.toFixed(1)} 
 export const queue = (F: Figures) => F.open.filter((r) => r.holder !== "broker").sort((a, b) => b.days - a.days);
 
 export function deskFacts(F: Figures, me: { name: string; title: string }): string {
-  const line = (r: Row) => `${r.id} ${r.insured}. Broker: ${r.broker}, ${r.contact}. ${r.holder === "broker" ? "With the broker: we asked and wait for them" : `With ${r.holderName}. The broker has waited ${r.waited}${r.late ? ", over the 1 day target" : ""}`}. Insured value ${r.value ? `${dollars(r.value)} (${money(r.value)})${r.limit ? ", over the $10m limit" : ""}` : "not read yet"}. Cover starts ${starts(r, F.now)}. ${r.act ? `Agents suggest: ${suggests(r.act, r.first)}. ${r.why} ${r.line}` : "Not read by the agents yet."}`;
+  const line = (r: Row) => `${r.id} ${r.insured}. Broker: ${r.broker}, ${r.contact}. ${r.holder === "broker" ? "With the broker: we asked and wait for them" : `With ${r.holderName}. The broker has waited ${r.waited}${r.late ? ", over the 1 day target" : ""}`}. Insured value ${r.value ? `${dollars(r.value)} (${worth(r)})${r.limit ? ", over the $10m limit" : ""}` : "not read yet"}. Cover starts ${starts(r, F.now)}. ${r.act ? `Agents suggest: ${suggests(r.act, r.first)}. ${r.why} ${r.line}` : "Not read by the agents yet."}`;
   const sum = (name: string, rows: Row[]) => `${name}: ${rows.length}, ${money(total(rows))} insured`;
   return `<desk>
 Worked out by CaseReady today, ${F.now.toISOString().slice(0, 10)}. Waiting is in working days. The person asking is ${me.name}, ${me.title}.
@@ -30,7 +30,7 @@ ${queue(F).map((r, i) => `${i + 1}. ${line(r)}`).join("\n") || "none"}
 OPEN, with a broker:
 ${F.held("broker").map(line).join("\n") || "none"}
 CLOSED. These are decided, so nobody is waiting for us:
-${F.decided.map((r) => `${r.id} ${r.insured}. Broker: ${r.broker}. ${DONE[r.decided.act]} by ${r.decided.by} on ${r.decided.at.slice(0, 10)}: "${r.decided.reason}" The agents suggested ${suggests(r.decided.suggested)}${r.decided.differs ? ", so this went against them" : ""}. Insured value ${dollars(r.value)} (${money(r.value)})${r.limit ? ", over the $10m limit" : ""}.`).join("\n") || "none"}
+${F.decided.map((r) => `${r.id} ${r.insured}. Broker: ${r.broker}. ${DONE[r.decided.act]} by ${r.decided.by} on ${r.decided.at.slice(0, 10)}: "${r.decided.reason}" The agents suggested ${suggests(r.decided.suggested)}${r.decided.differs ? ", so this went against them" : ""}. Insured value ${dollars(r.value)} (${worth(r)})${r.limit ? ", over the $10m limit" : ""}.`).join("\n") || "none"}
 </desk>`;
 }
 
@@ -46,7 +46,7 @@ export function lossRun(x: RunResult, ours: RecordHit[], id = "") {
   return {
     whose: policy ? "The loss run was sent by the broker and comes from the insurer that issued it. Compare it with our own policies in tarnfield_records before saying that any of it was ours." : "Another insurer's figures, sent by the broker. Tarnfield has no policy for this business on record, so Tarnfield never charged these premiums or paid these claims.",
     premiums_charged_by_that_insurer: x.premiums.map((p) => ({ source: `${id}/${p.id}`, period: p.period, amount: dollars(p.amount) })), claims_with_that_insurer: x.losses.map((l) => ({ source: `${id}/${l.id}`, date: l.date, what: l.description, amount: dollars(l.incurred) })),
-    totals: { premium: dollars(ls.premium), claims: dollars(ls.incurred), claims_to_premium: ls.ratio === undefined ? "not known" : `${Math.round(ls.ratio * 100)}%, limit ${LIMITS.lossRatio * 100}%` }, insured_value: dollars(totalInsuredValue(x.facts).total),
+    totals: { premium: dollars(ls.premium), claims: dollars(ls.incurred), claims_to_premium: ls.ratio === undefined ? "not known" : `${Math.round(ls.ratio * 100)}%, limit ${LIMITS.lossRatio * 100}%` }, insured_value: `${dollars(totalInsuredValue(x.facts).total)}${valueDisputed(x.facts) ? ", not confirmed: the documents disagree" : ""}`,
   };
 }
 

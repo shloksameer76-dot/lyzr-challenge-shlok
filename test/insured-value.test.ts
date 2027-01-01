@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { withoutOldLimit } from "../src/lib/agents/orchestrator";
 import { needed } from "../src/lib/agents/letter";
 import { USERS, type Doc, type Fact, type FactKey, type RunResult } from "../src/lib/domain";
-import { GUIDELINES, LIMITS, allowedActions, applyGuidelines, conflictsIn, refersTo, totalGap } from "../src/lib/guidelines";
+import { GUIDELINES, LIMITS, allowedActions, applyGuidelines, conflictsIn, refersTo, totalGap, valueDisputed } from "../src/lib/guidelines";
 import { urgency } from "../src/lib/priority";
 import { whyNot } from "../src/lib/submissions";
 import { statedTotals, withTotals } from "../src/lib/totals";
@@ -35,6 +35,9 @@ test("a total that the values do not add up to stops a quote, for a person to se
 test("a building value that differs between the form and the schedule stops a quote", () => {
   const facts = [...two, fact("building_value", 1, "3500000", "D2")]; assert.deepEqual(conflictsIn(facts).map((c) => [c.key, c.location]), [["building_value", 1]]);
   const [c] = check(facts, "G-12"); assert.equal(c.result, "conflict"); assert.ok(!allowedActions([c], []).includes("quote"));
+  const [ask] = needed({ facts, checks: [c] }).filter((n) => n.both); assert.match(ask.question, /D1 says \$4,000,000.+D2 says \$3,500,000.+Which is right/, "the broker is given both values and where each stands");
+  assert.equal(valueDisputed(facts), true); assert.equal(valueDisputed([...facts, { ...fact("building_value", 1, "3500000"), id: "F98", enteredBy: { name: "Maya", at: "", reason: "The broker confirmed it" } } as Fact]), false, "a person confirms it");
+  for (const u of USERS.filter((x) => ["underwriter", "senior", "chief"].includes(x.role))) assert.match(whyNot("quote", u, { status: u.role === "underwriter" ? "underwriter" : "referred" }, { ...runs[0].result, facts, checks: [c] })!, /not confirmed/, u.name);
 });
 test("an underwriter refers anything above ten million, and above fifty it is the Chief Underwriting Officer's", () => {
   const at = (n: number) => check([fact("building_value", 1, String(n)), fact("contents_value", 1, "0")], "G-02")[0];
@@ -52,7 +55,7 @@ test("a referral goes to the senior underwriter up to fifty million, and to the 
   const [, rob, helen, ingrid] = USERS, big = (n: number) => { const facts = [fact("building_value", 1, String(n)), fact("contents_value", 1, "0")]; return { ...runs[0].result, facts, checks: check(facts, "G-02") }; };
   assert.match(whyNot("quote", rob, { status: "underwriter" }, big(18e6))!, /refer it/); assert.equal(whyNot("quote", helen, { status: "referred" }, big(18e6)), undefined); assert.match(whyNot("quote", helen, { status: "referred" }, big(51e6))!, /above your limit/);
   assert.match(whyNot("quote", helen, { status: "escalated" }, big(18e6))!, /Chief Underwriting Officer/); assert.equal(whyNot("quote", ingrid, { status: "escalated" }, big(51e6)), undefined); assert.ok(whyNot("refer", ingrid, { status: "escalated" }, big(51e6)));
-  const doubt = { ...big(18e6), facts: withTotals(two, [doc("D1", "a.pdf", "Total insured value: $75,000,000")]) }; for (const u of [helen, ingrid]) { assert.match(whyNot("quote", u, { status: "referred" }, doubt)!, /not settled/); assert.equal(whyNot("decline", u, { status: "referred" }, doubt), undefined); }
+  const doubt = { ...big(18e6), facts: withTotals(two, [doc("D1", "a.pdf", "Total insured value: $75,000,000")]) }; for (const u of [helen, ingrid]) { assert.match(whyNot("quote", u, { status: "referred" }, doubt)!, /not confirmed/); assert.equal(whyNot("decline", u, { status: "referred" }, doubt), undefined); }
 });
 test("the queue is oldest first, and a start date only decides within the same hour", () => {
   const now = new Date("2026-12-30T12:00:00Z"), at = (iso: string, more = {}) => urgency({ status: "review", received_at: new Date(iso), replied_at: null, effective_date: null, result: null, ...more } as unknown as Parameters<typeof urgency>[0], now).score;

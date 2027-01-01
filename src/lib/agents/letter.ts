@@ -4,7 +4,7 @@
  */
 import { type Check, type Fact, type FactKey, type Finding, type Loss, type Question, type Recommendation } from "../domain";
 import { cap, list } from "../format";
-import { answeredBy, conflictsIn, locationsOf, missingFacts, totalGap } from "../guidelines";
+import { answeredBy, conflictsIn, locationsOf, missingFacts, plainValue, totalGap } from "../guidelines";
 import { placeName } from "../schedule";
 
 const ASKS: Record<FactKey, [RegExp, string]> = {
@@ -19,7 +19,7 @@ type Need = { met: (q: string) => boolean; /** Set for a contradiction: true whe
 
 const LEVEL: Record<string, RegExp> = { full: /\bfull/, partial: /\bpart/, none: /\bno(ne|t)?\b|without|unsprinklered/ }, bare = (x: string) => x.toLowerCase().replace(/[$,]/g, "");
 /** One of two answers, short enough to stand in a sentence. A sprinkler level is one word, however the document puts it. */
-const answer = (f: Fact) => (LEVEL[f.norm] ? f.norm : f.value.replace(/[.\s]+$/, "")), gives = (q: string, f: Fact) => LEVEL[f.norm]?.test(q) ?? (bare(q).includes(bare(answer(f))) || (!!f.norm && bare(q).includes(bare(f.norm))));
+const answer = (f: Fact) => (LEVEL[f.norm] ? f.norm : plainValue(f).replace(/[.\s]+$/, "")), gives = (q: string, f: Fact) => LEVEL[f.norm]?.test(q) ?? (bare(q).includes(bare(answer(f))) || (!!f.norm && bare(q).includes(bare(f.norm))));
 /** Everything the guide calls missing or contradictory, with the question that would settle it. */
 export function needed({ facts, checks, losses = [], replied }: State, findings: Finding[] = []): Need[] {
   const several = locationsOf(facts).length > 1, address = (l: number) => facts.find((f) => f.key === "address" && f.location === l)?.value ?? "", out: Need[] = [];

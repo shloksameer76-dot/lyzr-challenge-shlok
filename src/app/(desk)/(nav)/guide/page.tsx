@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getDesk } from "@/lib/desk";
 import { TryRule } from "@/components/try-rule";
-import { count, list, money } from "@/lib/format";
+import { count, list, money, worth } from "@/lib/format";
 import { GUIDELINES, GUIDELINE_VERSION } from "@/lib/guidelines";
 import { TRIES, nowOf, readTry, say, whatIf } from "@/lib/what-if";
 
@@ -17,6 +17,6 @@ export default async function Guide({ searchParams }: { searchParams: Promise<{ 
       <TryRule key={`${asked.rule} ${asked.to}`} tries={TRIES.map((t) => ({ key: t.key, label: t.label, unit: t.unit, min: t.min, max: t.max, idea: t.idea, now: nowOf(t) }))} rule={tried?.t.key ?? "underwriterTiv"} to={tried?.to} />
       {asked.to !== undefined && !tried && <p className="error" role="alert" style={{ marginTop: 10 }}>Enter a limit within the range shown.</p>}
       {tried && out && <div style={{ marginTop: 14 }} role="status"><p><b>{same ? "That is the limit now, so nothing would change." : out.changes.length ? `${count(out.changes.length, "open submission")} would change, with ${money(out.value)} of insured value.` : "No open submission would change."}</b> {!same && <span className="mut">{tried.t.label} from {say(tried.t, nowOf(tried.t))} to {say(tried.t, tried.to)}, tried on {count(out.read, "open submission")} that {out.read === 1 ? "has" : "have"} been read.</span>}</p>
-        {out.changes.map((c) => <div className="kv" key={c.r.id}><span><Link className="src" href={`/submissions/${c.r.id}`}>{c.r.insured}</Link><br /><span className="mut sm">{money(c.r.value)}</span></span><span>{tried.t.label}: {c.was.toLowerCase()} now, {c.then.toLowerCase()} with the new limit.<br /><span className="mut sm">{c.opens ? "The guide would then let an underwriter quote it. A person still decides." : c.still.length ? `Still to answer: ${list(c.still).toLowerCase()}.` : "An underwriter would have to refer it."}</span></span></div>)}</div>}</section>}
+        {out.changes.map((c) => <div className="kv" key={c.r.id}><span><Link className="src" href={`/submissions/${c.r.id}`}>{c.r.insured}</Link><br /><span className="mut sm">{worth(c.r)}</span></span><span>{tried.t.label}: {c.was.toLowerCase()} now, {c.then.toLowerCase()} with the new limit.<br /><span className="mut sm">{c.opens ? "The guide would then let an underwriter quote it. A person still decides." : c.still.length ? `Still to answer: ${list(c.still).toLowerCase()}.` : "An underwriter would have to refer it."}</span></span></div>)}</div>}</section>}
     <section>{user.role === "chief" && <h2>The rules</h2>}{GUIDELINES.map((g) => { const on = hit(g.id); return <div className="kv" key={g.id} id={g.id}><span style={{ color: "var(--ink)" }}>{g.title}</span><span>{g.text}{on.length > 0 && <><br /><span className="sm">Applies now to {on.map((r, i) => <span key={r.id}>{i > 0 && ", "}<Link className="src" href={`/submissions/${r.id}`}>{r.insured}</Link></span>)}</span></>}</span></div>; })}</section></div></main>;
 }

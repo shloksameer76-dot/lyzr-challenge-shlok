@@ -59,7 +59,8 @@ export function conflictsIn(facts: Fact[]) {
       if (new Set(all.map((f) => f.norm)).size > 1) out.push({ key, location: loc, facts: all });
     }
   }
-  return out;
+  // An insured value comes first. A wrong one is the most serious error.
+  return out.sort((a, b) => Number(isValue(b.key)) - Number(isValue(a.key)));
 }
 
 /** What nobody has found: no document says it, as far as anyone can tell, so the broker is asked. A value that was read and not matched is a different matter, and is in unmatchedFacts. */
@@ -93,7 +94,12 @@ export function totalInsuredValue(facts: Fact[]) {
 /** Who a referral goes to. Up to the senior underwriter's limit it is theirs, and above that, or from them, it is the Chief Underwriting Officer's. */
 export const refersTo = (from: Role, total: number): User => USERS.find((u) => u.role === (from === "senior" || total > LIMITS.seniorTiv ? "chief" : "senior"))!;
 /** True while the insured value is in doubt: documents that differ on a value, a value nobody has matched to its line, or a total the values do not add up to. Nobody can quote then, whatever their limit. */
-export const valueInDoubt = (facts: Fact[]) => !!totalGap(facts) || [...conflictsIn(facts), ...unmatchedFacts(facts)].some((c) => /_value$|^stated_total$/.test(c.key));
+export const valueInDoubt = (facts: Fact[]) => valueDisputed(facts) || unmatchedFacts(facts).some((c) => isValue(c.key));
+const isValue = (k: FactKey) => /_value$|^stated_total$/.test(k);
+/** "$3,300,000", however the document writes it. */
+export const plainValue = (f: Fact) => (FACTS[f.key].type === "money" && num(f) !== undefined ? money(num(f)!) : f.value);
+/** The documents themselves disagree about an insured value. Only the broker can say which is right. */
+export const valueDisputed = (facts: Fact[]) => !!totalGap(facts) || conflictsIn(facts).some((c) => isValue(c.key));
 /** What a document states as the total against what its values add up to. Nothing is said until every building has its values, and while the documents still disagree about one of them. */
 export function totalGap(facts: Fact[]): { stated: number; sum: number; fact: Fact } | null {
   const fact = bestFact(facts.filter(usable), "stated_total"), stated = num(fact); if (!fact || stated === undefined) return null;
@@ -135,9 +141,9 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
   if (loose.length) add("G-01", "unmatched", `Read by an agent, but not matched to a line in a document, so no rule uses it yet: ${named(loose)}. Check it against the document.`, loose.map((u) => u.fact));
   if (none.length || (!unread.length && !loose.length)) add("G-01", none.length ? "missing" : "pass", none.length ? `Missing: ${named(none)}.` : "Everything needed to quote is present.");
 
-  const tiv = totalInsuredValue(facts);
+  const tiv = totalInsuredValue(facts), settling = valueDisputed(input.facts);
   const unsummed = locs.reduce((n, l) => n + waits(["building_value", "contents_value", "bi_value"], l).length, 0);
-  if (tiv.used.length) add("G-02", tiv.total > L.underwriterTiv ? "refer" : unsummed ? "unmatched" : "pass", `Total insured value is ${money(tiv.total)}${unsummed ? `, without ${unsummed === 1 ? "one amount that has" : `${unsummed} amounts that have`} to be checked first` : ""}. The underwriter limit is ${money(L.underwriterTiv)}.${tiv.total > L.seniorTiv ? ` It is also above the senior underwriter limit of ${money(L.seniorTiv)}, so only the Chief Underwriting Officer can quote it.` : ""}`, tiv.used);
+  if (tiv.used.length) add("G-02", tiv.total > L.underwriterTiv ? "refer" : unsummed ? "unmatched" : "pass", `Total insured value is ${money(tiv.total)}${unsummed ? `, without ${unsummed === 1 ? "one amount that has" : `${unsummed} amounts that have`} to be checked first` : ""}. The underwriter limit is ${money(L.underwriterTiv)}.${tiv.total > L.seniorTiv ? ` It is also above the senior underwriter limit of ${money(L.seniorTiv)}, so only the Chief Underwriting Officer can quote it.` : ""}${settling ? " The value is not confirmed yet." : ""}`, tiv.used);
 
   const occupancy = bestFact(facts, "occupancy");
   const needsSprinklers = /storage|warehouse|manufactur|process|print|wood|machine|plant|brew|bottl/i.test(occupancy?.value ?? "");
@@ -201,7 +207,7 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
   const told = settled.map((c) => `The documents disagreed about ${FACTS[c.key].label.toLowerCase()}${c.location ? at(c.location) : ""}. ${c.by.enteredBy!.name} settled it as ${c.by.value}.`).join(" ");
   const gap = totalGap(facts);
   if (gap) add("G-12", "conflict", `The total insured value ${gap.fact.enteredBy ? "entered by hand" : `in ${gap.fact.doc}`} is ${money(gap.stated)}. The values add up to ${money(gap.sum)}, which is ${money(Math.abs(gap.stated - gap.sum))} ${gap.sum > gap.stated ? "more" : "less"}.`, [gap.fact, ...tiv.used]);
-  if (conflicts.length) add("G-12", "conflict", `${conflicts.map((c) => `${FACTS[c.key].label}${c.location ? at(c.location) : ""}: ${c.facts.map((f) => `${f.doc} says ${f.value}`).join(", ")}.${answeredBy(c, input.replied) ? ` The reply says ${c.facts.find((f) => input.replied!.includes(f.doc))!.value}. A person still has to settle it.` : ""}`).join(" ")}${told ? ` ${told}` : ""}`, conflicts.flatMap((c) => c.facts));
+  if (conflicts.length) add("G-12", "conflict", `${conflicts.map((c) => `${FACTS[c.key].label}${c.location ? at(c.location) : ""}: ${c.facts.map((f) => `${f.doc} says ${plainValue(f)}`).join(", ")}.${answeredBy(c, input.replied) ? ` The reply says ${c.facts.find((f) => input.replied!.includes(f.doc))!.value}. A person still has to settle it.` : ""}`).join(" ")}${told ? ` ${told}` : ""}`, conflicts.flatMap((c) => c.facts));
   if (conflicts.length) return conflicts.every((c) => answeredBy(c, input.replied)) ? [...checks.slice(0, -1), { ...checks.at(-1)!, answered: true }] : checks;
   if (settled.length) add("G-12", "pass", `${told} They agree on every other fact that can be compared.`, settled.flatMap((c) => c.facts));
   else if (!gap) add("G-12", "pass", "The documents agree with each other on every fact that can be compared.");

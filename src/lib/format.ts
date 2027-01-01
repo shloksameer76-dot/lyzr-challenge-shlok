@@ -3,6 +3,8 @@ import type { Action, Decision } from "./domain";
 
 export const DONE: Record<Decision, string> = { quote: "Quoted", decline: "Declined", refer: "Referred" };
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** One submission's insured value. Says so while documents disagree about it. */
+export const worth = (r: { value: number; unsure: boolean }) => `${money(r.value)}${r.unsure ? ", not confirmed" : ""}`;
 export const money = (n: number) => (n ? "$" + (n / 1e6).toFixed(1) + "m" : "$0");
 export const dollars = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
 export const word = (n: number) => ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"][n] ?? String(n);

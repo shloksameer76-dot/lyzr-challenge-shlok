@@ -82,6 +82,8 @@ If the cell under the right heading is empty, the value counts as missing and th
 2. A value does not stand on the line, or under the heading, the agent pointed to.
 3. A document states a total and the values do not add up to it (`src/lib/totals.ts`).
 
+The next step is then an email to the broker that gives both values and the document each stands in, because Dana says the broker is the one who knows. Until a person has confirmed the answer, the value reads "not confirmed" wherever that submission is listed. The record keeps both values and the reply.
+
 Every insured value on a submission opens the line it was read from.
 
 **What our own records say.** The cancellation check compares the application with the policy system. If our records show a cancelled policy for this business, or at one of its addresses, the check asks for a referral even when the application declares none.
@@ -99,8 +101,9 @@ The appetite guide is applied by code, never by a model. The agents suggest. Onl
 ### Confirmed by Dana Whitfield
 
 - Underwriters refer anything above $10 million insured value, and any exception to the appetite guide. Senior underwriters quote up to $50 million. Above that it goes to the Chief Underwriting Officer.
-- A wrong insured value is the most serious error. Building values often differ between the form and the schedule.
-- Claims history and building details are most often missing. Large property schedules can take half a day.
+- A wrong insured value is the most serious error. Building values often differ between the form and the schedule, and the broker is asked which is right.
+- Claims history and building details are most often missing. Keying the details takes an assistant about 45 minutes on average, and a large property schedule can take half a day. The app makes no claim about time saved.
+- Records are in the policy system. The appetite guide and the underwriting notes are in shared folders.
 - They ask for five years of claims history, issued within the last 90 days.
 - Complete submissions should get a first answer the same day, and underwriters should spend their time on business Tarnfield wants to write.
 - A person approves anything sent to a broker. The team works oldest first, and underwriters want to see the start date and the broker.
@@ -113,6 +116,7 @@ The appetite guide is applied by code, never by a model. The agents suggest. Onl
 - "Complete" means the application, the schedule with building details, and the claims history above.
 - "The same day" is counted as one working day, 24 hours without weekends.
 - An exception goes to the senior underwriter when the value is within $50 million. The person it is referred to can quote it, within their own limit, with a written reason. A senior underwriter can also pass one on to the Chief Underwriting Officer.
+- Submissions mostly wait in two places: for a broker's reply, and for an underwriter to pick them up.
 - The compliance lead and the Chief Underwriting Officer would both approve a rollout.
 - A fair record keeps what the underwriter could see at the time, the recommendation, the decision and the reason. Anything that came later is marked "After the decision".
 - The same business from two brokers is flagged for a person to settle. Nothing is merged or closed automatically.
