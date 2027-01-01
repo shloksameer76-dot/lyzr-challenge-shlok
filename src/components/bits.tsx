@@ -1,7 +1,7 @@
 /** Small pieces used on several pages. */
 import { span } from "@/lib/format";
 
-const TINT = ["#c4dcd4", "#d3e3e4", "#dbe9e4", "#c9dde0", "#b9d5cb", "#dce6e8", "#cfe3dc", "#c2d9dc"];
+const TINT = ["#d9dde3", "#dfe2e7", "#e3e6ea", "#d5dbe2", "#d3dae1", "#e0e3e8", "#dbe0e6", "#d6dce3"];
 export const Av = ({ name, i = 4 }: { name: string; i?: number }) => <span className="av" style={{ background: TINT[i % 8] }}>{name.split(" ").slice(0, 2).map((w) => w[0]).join("").toUpperCase()}</span>;
 export function WaitBar({ days }: { days: number }) {
   const d = days >= 2 ? Math.round(days) : days, title = `Waiting ${span(days)}. Our target is a first answer the same day.`;
