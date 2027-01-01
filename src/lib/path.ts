@@ -2,7 +2,7 @@
 import { AGENT, CHECK } from "./copy";
 import { FACTS, type AgentName, type Entered, type RecordHit, type RunResult } from "./domain";
 import { DONE, cap, count, dollars, suggests, tabName } from "./format";
-import { guidelineHit, plainValue } from "./guidelines";
+import { conflictsIn, guidelineHit, plainValue } from "./guidelines";
 import { longDate, placeName } from "./schedule";
 import { isLive, type DocRow, type ListRow } from "./submissions";
 import { guideRows, type Row } from "./view";
@@ -16,6 +16,14 @@ export type Step = { key: string; name: string; does: string; kind: "mail" | "ag
 const ORDER: AgentName[] = ["intake", "verification", "risk", "triage"];
 const REC: Record<RecordHit["kind"], string> = { policy: "Our policy record", submission: "Our submission record", broker: "Our broker record", hazard: "Hazard service", guideline: "Appetite guide" };
 const RANK = { serious: 0, attention: 1, info: 2 };
+
+/** The one thing worth seeing first: two documents that disagree, side by side, or the first point a person should look at. */
+export function catchOf(s: ListRow, row: Row, docs: DocRow[], steps: Step[]): { title: string; note?: string; sides: { value: string; line: string; label: string; href: string }[] } | null {
+  const facts = s.result?.facts ?? [], c = s.run_status === "done" ? conflictsIn(facts)[0] : undefined;
+  if (c) return { title: `The documents disagree about ${FACTS[c.key].label.toLowerCase()}${c.location ? ` at ${placeName(facts, c.location)}` : ""}`, sides: c.facts.slice(0, 2).map((f) => { const d = docs.find((x) => x.ref === f.doc); return { value: cap(plainValue(f)), line: "", label: f.enteredBy ? `Entered by ${f.enteredBy.name}` : `${tabName(d?.filename ?? f.doc, row.first)}, line ${f.line}`, href: `/submissions/${s.id}?src=${encodeURIComponent(f.id)}` }; }) };
+  const x = steps.find((y) => y.key === "verification")?.found.find(([t]) => t === "What it raised")?.[1].find((y) => y.tag?.[0] !== "n");
+  return x ? { title: x.text, note: x.note, sides: x.sources.slice(0, 2).map((y) => ({ value: "", line: y.lines.find((l) => l.hit)?.text ?? y.body ?? "", label: y.label, href: y.href })) } : null;
+}
 
 export function pathOf(s: ListRow, row: Row, docs: DocRow[], note: string | null, noKey: boolean): Step[] {
   const r: RunResult | null = s.result, real = isLive(r), files = docs.filter((d) => d.ref !== "D0"), lines = docs.reduce((n, d) => n + d.lines.length, 0), href = `/submissions/${s.id}`;

@@ -15,13 +15,14 @@ export function PathView({ id, steps, start, retry }: { id: string; steps: Step[
   // The address keeps the submission too, so the page stays on it when the read ends.
   useEffect(() => { if (!moving) return; watched.current = true; if (!new URLSearchParams(location.search).get("id")) history.replaceState(null, "", `${path}?id=${id}`); }, [moving, id, path]);
   const auto = moving ?? steps.find((s) => s.state === "failed")?.key ?? (watched.current ? "triage" : "intake"), at = steps.findIndex((s) => s.key === (chosen ?? auto)), step = steps[Math.max(0, at)], next = steps[at + 1];
+  // The time each agent took, as bars to one scale.
+  const secs = (s: Step) => parseInt(s.took) || 0, most = Math.max(1, ...steps.map(secs)), timed = steps.some(secs);
   const pick = (k: string, focus = false) => { setChosen(k); history.replaceState(null, "", `${path}?id=${id}&step=${k}`); if (focus) rail.current?.querySelector<HTMLElement>(`[data-k=${k}]`)?.focus(); };
   const keys = (e: React.KeyboardEvent) => { const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0, to = steps[at + d]; if (d) e.preventDefault(); if (d && to) pick(to.key, true); };
   const again = async () => { setBusy(true); setTimeout(() => router.refresh(), 600); const bad = await startRead(id); setBusy(false); router.refresh(); if (bad) say(bad); };
   return <div className="path"><div className="rail" role="tablist" aria-orientation="horizontal" aria-label="Steps" ref={rail} onKeyDown={keys}>
       {steps.map((s) => <button key={s.key} data-k={s.key} role="tab" id={`tab-${s.key}`} aria-selected={s === step} aria-controls="step" tabIndex={s === step ? 0 : -1} className={`${s.state} ${s === step ? "on" : ""}`} onClick={() => pick(s.key)}>
-        <span className="node"><Node s={s} /></span>{s.kind === "code" && <span className="tag n">Code</span>}<b>{s.name}</b><span className="fig num">{s.fig || "–"}</span><span className={`ln ${s.state === "failed" ? "red" : ""}`}>{s.key === "triage" && s.fig ? "Its suggestion" : s.fig && s.key !== "risk" && s.line.startsWith(`${s.fig} `) ? cap(s.line.slice(s.fig.length + 1)) : s.line}</span></button>)}</div>
-    <Took steps={steps} />
+        <span className="node"><Node s={s} /></span>{s.kind === "code" && <span className="tag n">Code</span>}<b>{s.name}</b><span className="fig num">{s.fig || "–"}</span><span className={`ln ${s.state === "failed" ? "red" : ""}`}>{s.key === "triage" && s.fig ? "Its suggestion" : s.fig && s.key !== "risk" && s.line.startsWith(`${s.fig} `) ? cap(s.line.slice(s.fig.length + 1)) : s.line}</span>{timed && <span className="sec">{secs(s) ? <><small className="num">{s.took}</small><i style={{ height: `${Math.max(3, (secs(s) / most) * 64)}px` }} /></> : <small>{s.kind === "mail" ? "Time each took" : s.kind === "code" && s.state === "done" ? "At once" : ""}</small>}</span>}</button>)}</div>
     <div className="step" role="tabpanel" id="step" aria-labelledby={`tab-${step.key}`} key={step.key}>
       <header><div><h3>{step.name}</h3><p className="mut">{step.does}</p></div>{step.facts.length > 0 && <dl>{step.facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}</header>
       {step.state === "now" && <p className="pulse say" role="status">{step.line}. What it finds appears here when it finishes.</p>}
@@ -40,11 +41,6 @@ function Node({ s }: { s: Step }) {
   if (s.kind === "person") return <Ic n="user-round" s={14} />;
   if (s.kind === "code") return <Ic n="book-open" s={14} />;
   return <Ai flush />;
-}
-/** How the time was shared between the agents, to scale. */
-function Took({ steps }: { steps: Step[] }) {
-  const t = steps.filter((s) => parseInt(s.took)).map((s) => ({ k: s.key, name: s.name, took: s.took, n: parseInt(s.took) }));
-  return t.length < 2 ? null : <div className="took"><div aria-hidden="true">{t.map((x) => <i key={x.k} className={x.k} style={{ flexGrow: x.n }} />)}</div><p className="sm">{t.map((x) => <span key={x.k} className={x.k}><b>{x.took}</b> {x.name}</span>)}</p></div>;
 }
 /** The step as a picture: one dot for each thing it found, grouped by where it came from or what it means. */
 function Picture({ step }: { step: Step }) {
