@@ -204,10 +204,10 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
   }
   // What a person settled is said as it was: the documents disagreed, and someone chose.
   const settled = conflictsIn(facts.filter((f) => !f.enteredBy)).flatMap((c) => { const by = facts.find((f) => f.enteredBy && f.key === c.key && f.location === c.location); return by ? [{ ...c, by }] : []; });
-  const told = settled.map((c) => `The documents disagreed about ${FACTS[c.key].label.toLowerCase()}${c.location ? at(c.location) : ""}. ${c.by.enteredBy!.name} settled it as ${c.by.value}.`).join(" ");
+  const told = settled.map((c) => `The documents disagreed about ${FACTS[c.key].label.toLowerCase()}${c.location ? at(c.location) : ""}. ${c.by.enteredBy!.name} settled it as ${plainValue(c.by)}.`).join(" ");
   const gap = totalGap(facts);
   if (gap) add("G-12", "conflict", `The total insured value ${gap.fact.enteredBy ? "entered by hand" : `in ${gap.fact.doc}`} is ${money(gap.stated)}. The values add up to ${money(gap.sum)}, which is ${money(Math.abs(gap.stated - gap.sum))} ${gap.sum > gap.stated ? "more" : "less"}.`, [gap.fact, ...tiv.used]);
-  if (conflicts.length) add("G-12", "conflict", `${conflicts.map((c) => `${FACTS[c.key].label}${c.location ? at(c.location) : ""}: ${c.facts.map((f) => `${f.doc} says ${plainValue(f)}`).join(", ")}.${answeredBy(c, input.replied) ? ` The reply says ${c.facts.find((f) => input.replied!.includes(f.doc))!.value}. A person still has to settle it.` : ""}`).join(" ")}${told ? ` ${told}` : ""}`, conflicts.flatMap((c) => c.facts));
+  if (conflicts.length) add("G-12", "conflict", `${conflicts.map((c) => `${FACTS[c.key].label}${c.location ? at(c.location) : ""}: ${c.facts.map((f) => `${f.doc} says ${plainValue(f)}`).join(", ")}.${answeredBy(c, input.replied) ? ` The reply says ${plainValue(c.facts.find((f) => input.replied!.includes(f.doc))!)}. A person still has to settle it.` : ""}`).join(" ")}${told ? ` ${told}` : ""}`, conflicts.flatMap((c) => c.facts));
   if (conflicts.length) return conflicts.every((c) => answeredBy(c, input.replied)) ? [...checks.slice(0, -1), { ...checks.at(-1)!, answered: true }] : checks;
   if (settled.length) add("G-12", "pass", `${told} They agree on every other fact that can be compared.`, settled.flatMap((c) => c.facts));
   else if (!gap) add("G-12", "pass", "The documents agree with each other on every fact that can be compared.");

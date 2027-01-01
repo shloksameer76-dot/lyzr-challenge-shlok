@@ -4,16 +4,9 @@
  */
 import { FACTS, FACT_KEYS, type Cite, type Doc, type Fact, type FactKey } from "./domain";
 import { cleanNorm, findQuote, levelIn, sprinklerIn, verifyAmount, verifyFact } from "./documents";
+import { HEAD, flat } from "./headings";
 import { isSheet, sheetTables } from "./schedule";
 
-/** What a column heading or a form label says when it introduces this value. */
-const HEAD: Record<FactKey, RegExp> = {
-  insured_name: /applicant|insured$|insured name|legal name|business name/, business_description: /description|nature of business|what .* do/, occupancy: /occupancy|used? (for|of)/, effective_date: /effective|inception|start/, coverage_requested: /cover(age)?s?\b/,
-  prior_cancellation: /cancel|non ?renew/, competing_insurers: /other (insurer|market)/, ammonia_lb: /ammonia/, insulated_panels: /panel/, dust_collection: /dust/, spray_booth: /booth|spray/, loss_run_valued: /valued|valuation|as of/,
-  stated_total: /^total (insured|sum insured|values?)|^tiv\b/, address: /address/, construction: /^(type of )?construction( type| class)?$/, year_built: /built|construction (year|date)|year of construction/, area_sqft: /area|sq(uare)? ?f/, roof_year: /roof/, sprinklers: /sprinkler/, flood_zone: /flood/,
-  building_value: /buildings? .*(value|limit|amount)|value of .*building|^buildings?$/, contents_value: /contents|stock|equipment/, bi_value: /income|interruption|^bi\b/,
-};
-const flat = (s: string) => s.toLowerCase().replace(/(\d),(?=\d{3}(?!\d))/g, "$1").replace(/['\u2019]/g, "").replace(/[^a-z0-9.]+/g, " ").replace(/\.(?!\d)/g, "").trim();
 const numbers = (s: string) => (s.replace(/(\d),(?=\d{3}(?!\d))/g, "$1").match(/\d+(\.\d+)?/g) ?? []).map(Number);
 /** How much of the first text is in the second, by words. */
 const overlap = (a: string, b: string) => { const x = flat(a).split(" ").filter(Boolean), y = new Set(flat(b).split(" ")); return x.length ? x.filter((w) => y.has(w)).length / x.length : 0; };

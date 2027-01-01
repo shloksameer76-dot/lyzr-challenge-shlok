@@ -28,10 +28,13 @@ function once(text: string, docs: Names, first: string): string {
   }
   return text;
 }
+/** "18400000 dollars" reads as "$18,400,000", and "42000 sq ft" as "42,000 sq ft". */
+export const figures = (t: string) => { const nice = (n: string) => Number(n.replace(/,/g, "")).toLocaleString("en-US");
+  return t.replace(/(?<![\d.,])\$?(\d{4,}|\d{1,3}(?:,\d{3})+)(?:\.0+)? (?:US )?dollars\b/gi, (_, n) => `$${nice(n)}`).replace(/\$(\d{4,})(?![\d.,]*\d)/g, (_, n) => `$${nice(n)}`).replace(/(?<![\d.,$#-])(\d{4,})(?= ?(?:sq\.? ?f|square f|lbs?\b|pounds))/gi, (_, n) => nice(n)); };
 export function inWords(text: string, docs: Names, first: string, facts: Fact[]): string {
   if (!text) return text;
   const start = (at: number, all: string, t: string) => (at === 0 || /[.!?:]\s+$|\n$/.test(all.slice(0, at)) ? cap(t) : t);
-  return once(text
+  return once(figures(text)
     // Lists of ids in brackets add nothing, because the sources stand beside the text.
     .replace(/\s*[([](?:sources?:?\s*)?(?:[FLNXKR]\d+(?:\s*(?:,|and|&)\s*)?)+[)\]]/g, "")
     .replace(/\b(rule|guideline|guide|check|line of) (?=G-\d\d\b)/gi, "")

@@ -5,10 +5,11 @@ import path from "node:path";
 import { q, tx, type Q } from "./db";
 import { ACTION_LABEL, FACTS, MAY_DECIDE, MAY_PREPARE, USERS, isClosed, type Action, type Decision, type Doc, type Fact, type FactKey, type RunResult, type Status, type User } from "./domain";
 import { ACCEPTED, MAX_FILE_BYTES, cleanNorm, readLines, sha256 } from "./documents";
-import { GUIDELINE_VERSION, LIMITS, refersTo, valueDisputed, valueInDoubt, allowedActions, applyGuidelines, bestFact, factsFor, lossSummary, totalInsuredValue, unmatchedFacts } from "./guidelines";
+import { GUIDELINE_VERSION, LIMITS, refersTo, valueDisputed, valueInDoubt, allowedActions, applyGuidelines, bestFact, factsFor, lossSummary, plainValue, totalInsuredValue, unmatchedFacts } from "./guidelines";
 import { sampleMode } from "./gemini";
 import { findSaved, lastRead } from "./saved-runs";
-import { placeName } from "./schedule";
+import { placeName, short } from "./schedule";
+import { dollars, list } from "./format";
 import { workingDaysBefore } from "./priority";
 import { evenTitles } from "./words";
 import { origin, visitor } from "./visitor";
@@ -311,13 +312,15 @@ export async function setFact(id: string, user: User, key: FactKey, location: nu
   if (why.length < 5 || why.length > 500) throw new UserError("Say where this came from, for example a call with the broker.");
   const norm = cleanNorm(key, v);
   if (def.type !== "text" && !norm) throw new UserError({ number: "Enter a number.", money: "Enter an amount in dollars.", date: "Enter a date as YYYY-MM-DD.", yesno: "Enter yes or no.", sprinkler: "Enter full, partial or none.", zone: "Enter a flood zone, such as X or AE." }[def.type as Exclude<typeof def.type, "text">]);
+  // However it was typed or picked, an amount is written one way: "$3,500,000".
+  const said = def.type === "money" ? dollars(Number(norm)) : v;
   await tx(async (t) => {
     const { s, r } = await lock(t, id);
     open(s);
     if (!r || r.status !== "done") throw new UserError("The first read has not finished. Try again when it has.");
     const loc = def.perLocation ? Math.max(1, Math.trunc(location) || 1) : 0;
     const before = bestFact(r.result.facts, key, loc), confirmed = !!before && (def.type === "text" ? before.value.trim().toLowerCase() === v.toLowerCase() : before.norm === norm);
-    const fact: Fact = { id: "", key, location: loc, value: v, norm: norm || v, doc: "", line: 0, quote: "", verified: true, enteredBy: { name: user.name, at: moment().toISOString(), reason: why, previous: before?.value, ...(confirmed ? { confirmed } : {}) } };
+    const fact: Fact = { id: "", key, location: loc, value: said, norm: norm || v, doc: "", line: 0, quote: "", verified: true, enteredBy: { name: user.name, at: moment().toISOString(), reason: why, previous: before && plainValue(before), ...(confirmed ? { confirmed } : {}) } };
     // What the documents say stays in the file. The person's entry takes precedence over it.
     const kept = r.result.facts.filter((f) => !(f.enteredBy && f.key === key && f.location === loc));
     const n = Math.max(0, ...kept.filter((f) => f.id.startsWith("P")).map((f) => Number(f.id.slice(1)))) + 1;
@@ -325,7 +328,7 @@ export async function setFact(id: string, user: User, key: FactKey, location: nu
     const result: RunResult = { ...r.result, facts, checks: applyGuidelines({ ...r.result, facts, today: new Date() }), guidelineVersion: GUIDELINE_VERSION };
     await t("update runs set result = $2, stale = true where id = $1", [r.id, JSON.stringify(result)]);
     if (key === "effective_date") await t("update submissions set effective_date = $2 where id = $1", [id, norm]);
-    await append(t, id, asActor(user), "detail_changed", `${confirmed ? "Confirmed" : before ? "Changed" : "Added"} ${def.label.toLowerCase()}${loc ? ` for ${placeName(facts, loc)}` : ""}: ${v}`, { key, location: loc, before: before?.value ?? null, after: v, ...(confirmed ? { confirmed } : {}), reason: why, checks: result.checks });
+    await append(t, id, asActor(user), "detail_changed", `${confirmed ? "Confirmed" : before ? "Changed" : "Added"} ${def.label.toLowerCase()}${loc ? ` for ${placeName(facts, loc)}` : ""}: ${said}`, { key, location: loc, before: before ? plainValue(before) : null, after: said, ...(confirmed ? { confirmed } : {}), reason: why, checks: result.checks });
   });
 }
 
@@ -538,10 +541,12 @@ export function whyNot(d: Decision, user: User, s: Pick<Submission, "status">, r
   if (d === "quote" && !above && !allowedActions(result.checks).includes("quote")) {
     const loose = unmatchedFacts(result.facts).length, rest = result.checks.filter((c) => c.result !== "pass" && c.result !== "unmatched");
     if (loose && !rest.length) return `${loose === 1 ? "One value has" : `${loose} values have`} to be checked against the documents first.`;
-    const over = result.checks.filter((c) => c.result !== "pass").map((c) => c.title.toLowerCase());
-    const no = result.checks.filter((c) => c.result === "decline").map((c) => c.title.toLowerCase());
-    if (no.length) return `Our guide declines this because of ${[...new Set(no)].join(" and ")}. You can decline it, or refer it.`;
-    return `Above your authority because of ${[...new Set(over)].join(", ")}. You can refer it.`;
+    const names = (of: (c: RunResult["checks"][number]) => boolean) => [...new Set(result.checks.filter(of).map((c) => c.title.toLowerCase()))], no = names((c) => c.result === "decline");
+    if (no.length) return `Our guide declines this because of ${list(no)}. You can decline it, or refer it.`;
+    // Said as a person would: what is over the limit, what the guide refers, and what is still open.
+    const total = totalInsuredValue(result.facts).total, big = total > LIMITS.underwriterTiv, refers = names((c) => c.result === "refer" && c.id !== "G-02"), left = names((c) => c.result !== "refer" && c.result !== "pass");
+    const above = [...(big ? [`the insured value is ${short(total)} and your limit is ${short(LIMITS.underwriterTiv)}`] : []), ...(refers.length ? [`our guide refers it for ${list(refers)}`] : [])];
+    return `${above.length ? `Above your authority: ${above.join(", and ")}. ` : ""}${left.length ? `Still to settle: ${list(left)}. ` : ""}You can refer it.`;
   }
 }
 

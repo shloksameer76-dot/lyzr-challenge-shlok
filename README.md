@@ -65,7 +65,7 @@ The bar on top of every screen finds a business or broker in the browser, withou
 | Agent | What it does | What code does around it |
 |---|---|---|
 | Intake | Reads every document into facts, each with its line and exact words | Checks that the words are really on that line, and that the value stands under its own heading. If the agent points to the wrong place, code looks for the right line in every document. If many still do not match, Intake reads once more. What is left goes to a person to check, never to the broker |
-| Verification | Judges what our own records say about this business, and searches again for former or related names | Looks up the name, each address, the broker and the hazards first. Removes sources that do not exist, and completes the ones a contradiction needs |
+| Verification | Judges what our own records say about this business, and searches again for former or related names | Looks up the name, each address, the broker and the hazards first. Removes sources that do not exist, and completes the ones a contradiction needs. Takes away a claim cited for something that is not about claims, and points a statement about the insured value to the values themselves (`src/lib/agents/sources.ts`) |
 | Risk | Names what makes this business better or worse than its peers | Drops any factor without evidence |
 | Triage | Suggests one next step and drafts the broker email | Allows only the steps the appetite guide leaves open. A clear decline is always suggested as a decline |
 | Intelligence | Answers questions about the submissions on the desk | Code gives it the figures the pages show, and does not show an answer with a figure or source it never saw |
@@ -135,6 +135,7 @@ The appetite guide is applied by code, never by a model. The agents suggest. Onl
 
 ## Known limits
 
+- Code checks that a source exists and is about the right kind of thing. It cannot tell whether a sentence an agent wrote follows from it, so each source opens at its line for a person to read.
 - **The agents can misread.** Code proves that a value stands where the agent says it does. It cannot prove that the agent understood a long sentence, so free text still needs a person's eye. The check on headings covers tables and labelled forms.
 - **An agent can leave something out.** A missing required value is asked for. A remark in a letter that no agent mentions is not noticed by code.
 - **A stated total is only compared when it is written in full.** "About $18m" is left alone, because a rounded figure proves nothing.

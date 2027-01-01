@@ -10,6 +10,7 @@ import { runAgent, type OnTool } from "../gemini";
 import { recordTools } from "../tools/records";
 import { GUIDELINES, conflictsIn, guideFor, missingFacts } from "../guidelines";
 import { addFacts } from "./keep";
+import { fitted } from "./sources";
 import { COMMON, describe, idsOf, keepKnown, stageInfo, type FileState } from "./shared";
 
 export const VERIFICATION_PROMPT = `${COMMON}
@@ -64,7 +65,7 @@ export async function verificationAgent(state: FileState, broker: string, docs: 
   const facts = addOther(state.facts, [...r.data.other_values, ...sprinklersIn(r.data.findings, state, docs)], docs), now = { ...state, facts };
   const findings: Finding[] = r.data.findings.slice(0, 6).map((f, i) => {
     const ids = real(f.sources, notes), full = fullSources(f, ids, now), guide = guideFor(full.sources, [...records.values()], state.facts, broker);
-    return { id: `X${i + 1}`, ...f, ...full, sources: [...new Set([...full.sources, ...guide])], ...(noConflict(f, ids, now) ? { severity: "info" as const } : {}) };
+    return { id: `X${i + 1}`, ...f, ...full, ...fitted({ sources: [...new Set([...full.sources, ...guide])] }, `${f.title}. ${f.detail}`, now), ...(noConflict(f, ids, now) ? { severity: "info" as const } : {}) };
   });
   return { facts, findings, notes, records: [...records.values()], stage: stageInfo("verification", VERIFICATION_PROMPT, r, t0) };
 }

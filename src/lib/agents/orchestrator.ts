@@ -20,6 +20,7 @@ import { BusyError, LimitError, UserError, getDocs, getRun, repliedIn, runState,
 import { INTAKE_PROMPT, intakeAgent } from "./intake";
 import { RISK_PROMPT, riskAgent } from "./risk";
 import { promptHash } from "./shared";
+import { fitted, type Evidence } from "./sources";
 import { TRIAGE_PROMPT, holdToRules, triageAgent } from "./triage";
 import { VERIFICATION_PROMPT, verificationAgent } from "./verification";
 
@@ -198,6 +199,11 @@ export function withoutOldLimit(r: RunResult): RunResult {
   return { ...r, findings: r.findings.filter((f) => !old(`${f.title} ${f.detail}`)), risk: { summary: keep(r.risk.summary), factors: r.risk.factors.filter((f) => !old(`${f.title} ${f.detail}`)) },
     recommendation: rec && { ...rec, headline: keep(rec.headline) || `${ACTION_LABEL[rec.action]}.`, summary: keep(rec.summary), reasons: rec.reasons.filter((x) => !old(x.text)), counterpoints: rec.counterpoints.filter((x) => !old(x.text)) } };
 }
+/** The sources of a saved read, held to the same checks as a new one. A risk without evidence is left out, as it is in a new read. */
+export const withRightSources = (r: Pick<RunResult, "findings" | "risk" | "recommendation">, s: Evidence) => ({
+  findings: r.findings.map((f) => fitted(f, `${f.title}. ${f.detail}`, s)), risk: { ...r.risk, factors: r.risk.factors.map((f) => fitted(f, `${f.title}. ${f.detail}`, s)).filter((f) => f.sources.length) },
+  recommendation: r.recommendation && { ...r.recommendation, reasons: r.recommendation.reasons.map((x) => fitted(x, x.text, s)), counterpoints: r.recommendation.counterpoints.map((x) => fitted(x, x.text, s)) },
+});
 /** Uses a saved run in place of a live one. The appetite guide is applied again today, and the record says what was used. */
 export async function applySaved(submissionId: string, by: Actor, inPlace = false) {
   const saved = await savedFor(submissionId);
@@ -208,6 +214,7 @@ export async function applySaved(submissionId: string, by: Actor, inPlace = fals
   // What the read found is checked against the documents again, so that a saved run gains from every improvement to the checks.
   const again = <T extends { doc: string; line: number; quote: string }>(x: T, amount: number) => ({ ...x, ...verifyAmount(docs, x, amount) });
   const old = saved.result.guidelineVersion !== GUIDELINE_VERSION, { checks: _, ...rest } = { ...(old ? withoutOldLimit(saved.result) : saved.result), facts: withTotals(keepEarlier(saved.result.facts, before, docs), docs), losses: saved.result.losses.map((l) => again(l, l.incurred)), premiums: saved.result.premiums.map((p) => again(p, p.amount)), replied: repliedIn(docs) }, checks = applyGuidelines({ ...rest, today: new Date() });
+  Object.assign(rest, withRightSources(rest, { ...rest, checks }));
   const result: RunResult = { ...rest, checks, guidelineVersion: GUIDELINE_VERSION, saved: { readAt: saved.readAt }, recommendation: rest.recommendation && holdToRules(rest.recommendation, checks, rest.findings, rest.facts, rest) };
   if (old && result.recommendation?.adjusted) result.recommendation.adjusted.older = true;
   Object.assign(result, plainResult(result, docs, to?.contact.split(" ")[0] ?? "", rest.facts));

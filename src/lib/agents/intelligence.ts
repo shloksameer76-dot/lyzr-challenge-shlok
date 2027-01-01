@@ -10,7 +10,7 @@ import { getFigures } from "../desk";
 import { DONE, tabName } from "../format";
 import { AnswerError, defineTool, runAgent, waits } from "../gemini";
 import { DayError, usedUpToday } from "../limits";
-import { totalInsuredValue } from "../guidelines";
+import { plainValue, totalInsuredValue } from "../guidelines";
 import { inPlaces } from "../schedule";
 import { deskNow, getDocs, getRecord, getRun } from "../submissions";
 import { recordTools } from "../tools/records";
@@ -79,7 +79,7 @@ export async function intelligenceAgent(question: string, { user, current, befor
         const ls = lossRun(x, ours); summaries.push(JSON.stringify([ls.totals, ls.insured_value, x.checks.map((c) => c.detail)])); }
       const file = { id, insured: r.insured, broker: r.broker, contact: r.contact, state: r.decided ? `Closed. ${DONE[r.decided.act]} by ${r.decided.by}` : r.holder === "broker" ? "Open, with the broker" : `Open, with ${r.holderName}`,
         tarnfield_records: ours.length ? ours.map((h) => `${h.ref} ${h.kind}: ${h.title}. ${h.body}`) : "Tarnfield has never insured or quoted this business before, as far as our records show.", ...(x ? {
-          details: x.facts.map((f) => ({ ...(f.enteredBy ? {} : { source: `${id}/${f.id}` }), detail: f.key, location: f.location || undefined, value: f.value, from: f.enteredBy ? `entered by ${f.enteredBy.name}` : f.doc })), insured_value: totalInsuredValue(x.facts).total, loss_run: lossRun(x, ours, id), missing_or_conflicting: r.gap.n ? `${r.gap.title}. ${r.gap.note}` : "nothing",
+          details: x.facts.map((f) => ({ ...(f.enteredBy ? {} : { source: `${id}/${f.id}` }), detail: f.key, location: f.location || undefined, value: plainValue(f), from: f.enteredBy ? `entered by ${f.enteredBy.name}` : f.doc })), insured_value: totalInsuredValue(x.facts).total, loss_run: lossRun(x, ours, id), missing_or_conflicting: r.gap.n ? `${r.gap.title}. ${r.gap.note}` : "nothing",
           checks: x.checks.map((c) => `${c.id} ${c.title}: ${c.result}. ${c.detail}`), findings: x.findings.map((f) => `${f.title}. ${f.detail}`), risk: x.risk, recommendation: x.recommendation && { ...x.recommendation, broker_email: undefined } } : { details: "This is a short sample record with no documents, or the agents have not read it yet." }) };
       opened.set(id, file); return keep(file);
     };

@@ -2,7 +2,7 @@
 import { AGENT, CHECK } from "./copy";
 import { FACTS, type AgentName, type Entered, type RecordHit, type RunResult } from "./domain";
 import { DONE, cap, count, dollars, suggests, tabName } from "./format";
-import { guidelineHit } from "./guidelines";
+import { guidelineHit, plainValue } from "./guidelines";
 import { longDate, placeName } from "./schedule";
 import { isLive, type DocRow, type ListRow } from "./submissions";
 import { guideRows, type Row } from "./view";
@@ -47,7 +47,7 @@ export function pathOf(s: ListRow, row: Row, docs: DocRow[], note: string | null
   };
 
   /* What people changed. Their entries sit beside what the documents say. */
-  const changed = [...(r?.facts ?? []).map((f) => ({ by: f.enteredBy, label: FACTS[f.key].label + where(f.location), now: f.value })), ...(r?.losses ?? []).map((f) => ({ by: f.enteredBy, label: `Claim, ${longDate(f.date)}`, now: dollars(f.incurred) })), ...(r?.premiums ?? []).map((f) => ({ by: f.enteredBy, label: `Premium, ${f.period}`, now: dollars(f.amount) }))]
+  const changed = [...(r?.facts ?? []).map((f) => ({ by: f.enteredBy, label: FACTS[f.key].label + where(f.location), now: plainValue(f) })), ...(r?.losses ?? []).map((f) => ({ by: f.enteredBy, label: `Claim, ${longDate(f.date)}`, now: dollars(f.incurred) })), ...(r?.premiums ?? []).map((f) => ({ by: f.enteredBy, label: `Premium, ${f.period}`, now: dollars(f.amount) }))]
     .filter((x): x is { by: Entered; label: string; now: string } => !!x.by).map((x) => { const was = x.by.previous; if (x.by.confirmed) return `${x.by.name} confirmed ${x.label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}: ${x.now}. “${x.by.reason}”`; return `${x.by.name} ${was ? "changed" : "added"} ${x.label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}: ${was ? `${/^\d+$/.test(was) && x.now.startsWith("$") ? dollars(Number(was)) : was}, now ` : ""}${x.now}. “${x.by.reason}”`; });
 
   const values = (r?.facts ?? []).filter((f) => !f.enteredBy), loose = values.filter((f) => !f.verified), guide = r ? guideRows(r, (ref) => docWords(docs, ref, row.first)) : [], flagged = guide.filter((g) => g.result !== "pass"), rec = r?.recommendation, d = s.last_decision, final = row.decided;

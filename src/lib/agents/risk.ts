@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Finding, RecordHit, RiskFactor } from "../domain";
 import { GUIDELINES } from "../guidelines";
 import { runAgent } from "../gemini";
+import { fitted } from "./sources";
 import { COMMON, describe, describeFindings, idsOf, keepKnown, stageInfo, type FileState } from "./shared";
 
 export const RISK_PROMPT = `${COMMON}
@@ -28,7 +29,7 @@ export async function riskAgent(state: FileState, findings: Finding[], records: 
   const known = new Set([...idsOf(state), ...findings.map((f) => f.id), ...records.map((x) => x.ref)]);
   const guide = new Set(GUIDELINES.map((g) => g.id));
   // A factor whose evidence does not exist is dropped, not shown.
-  const factors: RiskFactor[] = r.data.factors.map((f) => ({ ...f, sources: keepKnown(f.sources, known), appetite: keepKnown(f.appetite, guide) }))
+  const factors: RiskFactor[] = r.data.factors.map((f) => ({ ...f, sources: fitted({ sources: keepKnown(f.sources, known) }, `${f.title}. ${f.detail}`, state).sources, appetite: keepKnown(f.appetite, guide) }))
     .filter((f) => f.sources.length > 0).slice(0, 7).map((f, i) => ({ id: `K${i + 1}`, ...f }));
   return { summary: r.data.summary, factors, stage: stageInfo("risk", RISK_PROMPT, r, t0) };
 }

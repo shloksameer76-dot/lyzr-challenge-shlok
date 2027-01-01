@@ -1,6 +1,6 @@
 /** What a new read changed, so nobody has to compare two versions by eye. */
 import { ACTION_LABEL, FACTS, type RunResult } from "./domain";
-import { bestFact, conflictsIn, missingFacts } from "./guidelines";
+import { bestFact, conflictsIn, missingFacts, plainValue } from "./guidelines";
 import { longDate, placeName } from "./schedule";
 
 export function whatChanged(before: RunResult | undefined, now: RunResult): string[] {
@@ -9,7 +9,7 @@ export function whatChanged(before: RunResult | undefined, now: RunResult): stri
   const a = before.recommendation.action, b = now.recommendation.action;
   if (a !== b) out.push(`The recommendation moved from "${ACTION_LABEL[a]}" to "${ACTION_LABEL[b]}".`);
   const missing = missingFacts(now.facts), same = (x: { key: string; location: number }) => (y: { key: string; location: number }) => x.key === y.key && x.location === y.location;
-  for (const m of missingFacts(before.facts)) if (!missing.some(same(m))) out.push(`${FACTS[m.key].label}${where(m.location)} is now ${longDate(bestFact(now.facts, m.key, m.location)!.value)}.`);
+  for (const m of missingFacts(before.facts)) if (!missing.some(same(m))) out.push(`${FACTS[m.key].label}${where(m.location)} is now ${longDate(plainValue(bestFact(now.facts, m.key, m.location)!))}.`);
   const open = conflictsIn(now.facts), was = conflictsIn(before.facts);
   for (const c of was) if (!open.some(same(c))) out.push(`${FACTS[c.key].label}${where(c.location)} is settled.`);
   for (const c of open) if (!was.some(same(c))) out.push(`The documents now disagree about ${FACTS[c.key].label.toLowerCase()}${where(c.location)}.`);

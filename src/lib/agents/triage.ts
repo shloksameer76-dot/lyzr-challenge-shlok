@@ -4,6 +4,7 @@ import { ACTION_LABEL, FACTS, type Check, type Fact, type Finding, type Loss, ty
 import { allowedActions, conflictsIn } from "../guidelines";
 import { completeQuestions, reviewQuestions } from "./letter";
 import { runAgent } from "../gemini";
+import { fitted } from "./sources";
 import { COMMON, describe, describeFindings, idsOf, keepKnown, stageInfo, type FileState } from "./shared";
 
 export const TRIAGE_PROMPT = `${COMMON}
@@ -55,7 +56,7 @@ Write the recommendation.`;
   const r = await runAgent({ system: TRIAGE_PROMPT, user, output: TriageOutput,
     review: (d) => !allowed.includes(d.action) ? `The appetite guide does not leave "${d.action}" open here. Choose from: ${allowed.join(", ")}. Rewrite every part to fit that choice.` : d.action === "ask_broker" ? reviewQuestions(d.questions, state, findings) : null });
   const known = new Set([...idsOf(state), ...findings.map((f) => f.id), ...risk.factors.map((f) => f.id), ...records.map((x) => x.ref)]);
-  const check = (x: z.infer<typeof reason>) => { const sources = keepKnown(x.sources, known); return { text: x.text, sources, ...(sources.length ? {} : { unsupported: true }) }; };
+  const check = (x: z.infer<typeof reason>) => { const { sources } = fitted({ sources: keepKnown(x.sources, known) }, x.text, state); return { text: x.text, sources, ...(sources.length ? {} : { unsupported: true }) }; };
   const recommendation = holdToRules({ ...r.data, broker_email: { subject: "", body: "" }, reasons: r.data.reasons.map(check), counterpoints: r.data.counterpoints.map(check) }, state.checks, findings, state.facts, state);
   return { recommendation, stage: stageInfo("triage", TRIAGE_PROMPT, r, t0) };
 }
