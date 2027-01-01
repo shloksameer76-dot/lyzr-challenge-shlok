@@ -51,13 +51,11 @@ export default async function Home() {
   let h = "", day: React.ReactNode = "", btn: [string, string] | null = null, nums = total, body: React.ReactNode = null, groups: [string, Line[]][] = [];
   const row = (r: Row, text: React.ReactNode, button: React.ReactNode) => <div className="it" key={r.id}><div><Link className="nm" href={href(r)}>{r.insured}</Link> <span className={r.late ? "red" : "mut"} style={{ marginLeft: 6 }}>{r.value ? `${worth(r)}, ` : ""}waiting {r.waited}</span><WaitBar days={r.days} />{above && <span className="mut sm" style={{ display: "block" }}>{r.broker}{r.starts ? `, cover starts ${monthDay(r.starts)}` : ""}</span>}<p>{text}{r.nudged && <> <span className="tag a">{r.holder === user.id ? "You were reminded" : "Reminder sent"}</span></>}</p></div>{button}</div>;
   const higher: [string, Line[]][] = [HELEN, INGRID].map((u) => [`With ${u.name}`, held(u.id).map(line)]);
-  const open_ = (r: Row, t: string) => <Link className="btn" href={`${href(r)}${user.role !== "assistant" ? "" : r.settle ? "?go=settle" : r.tab === "emails" ? "?tab=emails" : ""}`}>{t}</Link>;
+  const open_ = (r: Row, t: string) => <Link className="btn" href={href(r)}>{t}</Link>;
   const idea = (r: Row) => r.referredBy && r.act === "refer" ? <>{r.referredBy.split(" ")[0]} referred it to you. {r.why}</> : <><Ai />Agents suggest: {suggests(r.act, r.first)}. {r.why}</>;
 
   if (user.role === "assistant") {
-    h = n ? `${word(n)} ${n === 1 ? "needs" : "need"} you.` : open.some((r) => r.reading) ? "The agents are reading." : "You’re up to date."; day = n ? start(top) : open.some((r) => r.reading) ? "Submissions appear here as each one is read." : "Everything is with a broker or an underwriter."; btn = n ? [top.step, next.path] : null;
-    body = mine.map((r) => row(r, r.line, open_(r, r.step)));
-    groups = [["Being read", held(MAYA.id).filter((r) => r.reading && r.reading !== "failed").map(line)], ["With brokers", sent], [`With ${ROB.name}`, held(ROB.id).map(line)], ...higher, ["Cover starting soon", cover.slice(0, 2)]];
+    h = n ? `${word(n)} ${n === 1 ? "needs" : "need"} you.` : open.some((r) => r.reading) ? "The agents are reading." : "You’re up to date."; day = n ? start(top) : open.some((r) => r.reading) ? "Submissions appear here as each one is read." : "Everything is with a broker or an underwriter.";
   }
   if (user.role === "underwriter") {
     const by = week.filter((d) => d.decided.by === user.name), lates = mine.filter((r) => r.late);
@@ -82,7 +80,17 @@ export default async function Home() {
     groups = [[`With ${ROB.name}`, held(ROB.id).map(line)], ...higher];
   }
   const others = groups.filter((g) => g[1].length);
-  return <main className="home" id="main"><Seen name={key} /><div className="top"><div className="in"><h1>{greeting()}, {first}. {h}</h1><p className="day"><span>{day}</span>{btn && <Link className="btn k" href={btn[1]}>{btn[0]}</Link>}</p>{user.role === "assistant" && <DropBar />}</div></div>
+  /* Maya works from one list: what needs her first, then what other people hold. */
+  if (user.role === "assistant") {
+    const item = (r: Row, text: React.ReactNode, end: React.ReactNode, quiet = false) => <div className={`wr ${quiet ? "qt" : ""}`} key={r.id}><span><Link className="nm" href={href(r)}>{r.insured}</Link><span className="mut sm">{r.broker}</span></span><span>{text}{r.nudged && <span className="mut"> Reminder sent.</span>}</span><span className="num rr">{r.value ? worth(r) : ""}</span><span className={`num ${r.late ? "red" : ""}`}>{r.waited}</span><span className="num">{r.starts ? monthDay(r.starts).replace(/^(\w{3})\w*/, "$1") : ""}</span><span>{end}</span></div>;
+    const rest = open.filter((r) => !mine.some((m) => m.id === r.id)), low = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+    return <main className={`home q ${n ? "lead" : ""}`} id="main"><Seen name={key} /><div className="in"><header className="wh"><div><h1>{greeting()}, {first}. {h}</h1><p className="mut">{day}</p></div><div><DropBar /></div></header>
+      <p className="sum"><span>{total.map((x) => <Link key={x[1]} href={x[2]} className={x[3] ? "hot" : ""}><b>{x[0]}</b> {low(x[1])}</Link>)}</span>{cards.length > 0 && <span><span className="mut">{work.live ? "Since you last looked:" : "Sample results:"}</span>{cards.map((c) => <Link key={c[0] + c[1]} href={c[3]} title={cap(c[2])}>{c[0] === "Read" ? `${c[1]} read` : c[0] === "Caught" || c[0] === "Ready to approve" ? low(c[1]) : `${c[0]}, ${c[1]}`}</Link>)}</span>}</p>
+      <section className="work"><div className="wr th"><h2>Needs you</h2><span>What is needed</span><span className="rr">Insured</span><span>Waiting</span><span>Starts</span><span /></div>
+        {mine.map((r, i) => item(r, r.line, <Link className={`btn ${i ? "" : "k"}`} href={`${href(r)}${r.settle ? "?go=settle" : r.tab === "emails" ? "?tab=emails" : ""}`}>{r.step}</Link>))}{!n && <p className="empty">Nothing right now.</p>}
+        {rest.length > 0 && <><div className="wr th"><h2>Waiting on others</h2></div>{rest.map((r) => item(r, r.reading && r.reading !== "failed" ? "The agents are reading it." : r.holder === "broker" ? `Email sent to ${r.first}.` : r.why, <span className="mut">{r.reading && r.reading !== "failed" ? "Being read" : `With ${r.holderName}`}</span>, true))}</>}</section></div></main>;
+  }
+  return <main className="home" id="main"><Seen name={key} /><div className="top"><div className="in"><h1>{greeting()}, {first}. {h}</h1><p className="day"><span>{day}</span>{btn && <Link className="btn k" href={btn[1]}>{btn[0]}</Link>}</p></div></div>
     <div className="in"><nav className="nums" aria-label="At a glance">{nums.map((x) => <Link key={x[1]} href={x[2]} className={x[3] ? "hot" : ""}><b>{x[0]}</b><span>{x[1]}</span></Link>)}</nav>
       {cards.length > 0 && <section className="ag"><div className="hh"><h2><Ai />Since you last looked</h2><span className="mut sm">{work.live ? "Counted from the agents’ own runs" : "Sample results. No live reads yet."}</span></div><div className="cards">{cards.map((c, i) => <Link key={c[0] + c[1]} href={c[3]} style={{ "--g": ["#e6f1ee", "#e6f1ee", "#e6f1ee"][i] } as React.CSSProperties}><span><small>{c[0]}</small><b>{c[1]}</b></span><span>{cap(c[2])}<Ic n="arrow-right" s={14} /></span></Link>)}</div></section>}
       <div className="cols"><div><div className="hh rule"><h2>Needs you</h2></div>{n || user.role === "senior" || user.role === "chief" ? body : <p className="empty">Nothing right now.</p>}</div>
