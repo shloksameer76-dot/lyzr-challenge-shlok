@@ -52,7 +52,7 @@ export function figures(subs: ListRow[], rows: Row[], events: Ev[], now = new Da
   /* Every decline and referral, with the person's own reason and the rules behind it */
   const turned = events.filter((e) => e.type === "decided" && e.p.decision !== "quote").flatMap((e) => {
     const r = find.get(e.id), seen = e.p.seen?.result as RunResult | undefined;
-    return r ? [{ r, act: e.p.decision as Decision, by: e.actor, at: e.at, reason: String(e.p.reason ?? ""), suggested: e.p.recommended as Action, rules: [...new Set((seen?.checks ?? []).filter((c) => c.result === "refer" || c.result === "decline").map((c) => c.id))].map((id) => ({ id, title: GUIDELINES.find((g) => g.id === id)?.title ?? id })) }] : [];
+    return r ? [{ r, act: e.p.decision as Decision, by: e.actor, at: e.at, reason: String(e.p.reason ?? ""), suggested: e.p.recommended as Action, against: !!e.p.differs, rules: [...new Set((seen?.checks ?? []).filter((c) => c.result === "refer" || c.result === "decline").map((c) => c.id))].map((id) => ({ id, title: GUIDELINES.find((g) => g.id === id)?.title ?? id })) }] : [];
   }).sort((a, b) => b.at.localeCompare(a.at));
 
   /* What stands between each open submission and an answer. Every one is in a single group, by the first thing that has to happen. */
@@ -60,7 +60,7 @@ export function figures(subs: ListRow[], rows: Row[], events: Ev[], now = new Da
   const way = ([["missing", "Waiting on information"], ["turn", "Likely to be referred or declined"], ["clear", "Clear to quote"], ["unread", "Not read yet"]] as const).map(([key, label]) => { const list = open.filter((r) => group(r) === key).sort((a, b) => b.value - a.value); return { key, label, rows: list, value: total(list) }; });
 
   /* Decisions worth reading: every referral and decline, and every quote the agents did not suggest. */
-  const quoted = decided.filter((r) => r.decided.act === "quote" && r.decided.differs).map((r) => ({ r, act: "quote" as Decision, by: r.decided.by, at: r.decided.at, reason: r.decided.reason, suggested: r.decided.suggested, rules: [] as { id: string; title: string }[] }));
+  const quoted = decided.filter((r) => r.decided.act === "quote" && r.decided.differs).map((r) => ({ r, act: "quote" as Decision, by: r.decided.by, at: r.decided.at, reason: r.decided.reason, suggested: r.decided.suggested, against: true, rules: [] as { id: string; title: string }[] }));
   const notable = [...turned, ...quoted].sort((a, b) => b.at.localeCompare(a.at));
 
   /* Brokers: what they sent, and how long they took to answer our questions */

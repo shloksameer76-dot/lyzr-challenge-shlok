@@ -35,5 +35,5 @@ export function AgreeChart({ ok, against, now }: { ok: number; against: number; 
   return <section className="gc"><header><h2>People and the agents</h2><Link className="lk" href="/records?show=againstweek">See which</Link></header>
     <div className="figs"><span>Matched this week<b>{ok} of {ok + against}</b></span><span>Went against<b>{against}</b></span></div>
     <Plot cols={cols} max={17} grid={[0, 5, 10, 15]} unit="" label={`Decisions by week. This week ${count(ok + against, "decision")}`} />
-    <footer className="lg"><em style={{ "--c": "var(--nv)" } as React.CSSProperties}>Matched</em><em style={{ "--c": "var(--or)" } as React.CSSProperties}>Went against</em><span style={{ marginLeft: "auto" }}>Earlier weeks are sample history</span></footer></section>;
+    <footer className="lg"><em style={{ "--c": "linear-gradient(90deg, var(--foam) 50%, var(--nv) 50%)" } as React.CSSProperties}>Matched</em><em style={{ "--c": "var(--or)" } as React.CSSProperties}>Went against</em><span style={{ marginLeft: "auto" }}>Earlier weeks are sample history</span></footer></section>;
 }
