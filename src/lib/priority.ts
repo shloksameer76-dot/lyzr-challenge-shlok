@@ -4,7 +4,7 @@ import type { ListRow } from "./submissions";
 import type { Role, Status } from "./domain";
 import { bestFact } from "./guidelines";
 
-/** Assumption: Tarnfield wants a first response within one working day. Today it takes three on average. */
+/** Tarnfield wants a first answer the same day for a complete submission. Assumption: that is counted as one working day. Today it takes three on average. */
 export const TARGET_DAYS = 1, BEFORE_DAYS = 3;
 const DAY = 86_400_000;
 
@@ -37,7 +37,8 @@ export function urgency(s: ListRow, now = new Date()) {
   const starts = s.effective_date ? Math.ceil((Date.parse(s.effective_date) - now.getTime()) / DAY) : undefined;
   const action = s.result?.recommendation?.action;
   const why: string[] = [];
-  let score = waited * 3;
+  // Oldest first, to the hour. Other insurers and an early start date only decide between two that arrived in the same hour.
+  let score = Math.floor(waited * 24) * 100;
   if (waited > TARGET_DAYS) why.push(WHY.late);
   if (rivals) { score += 3; why.push(WHY.rivals); }
   if (starts !== undefined && starts <= 30) { score += starts <= 21 ? 4 : 2; why.push(WHY.starts(starts)); }
@@ -58,7 +59,7 @@ export const when = (d: Date | string) => new Date(d).toLocaleString("en-US", { 
 
 /** The files this person can finish now, most urgent first. Everything on Today, and "next file", follows this one list. */
 export function queueFor(user: { role: Role }, all: ListRow[]) {
-  const wanted: Status[] = { assistant: ["review"], underwriter: ["underwriter"], senior: ["referred"], compliance: [] }[user.role] as Status[];
+  const wanted: Status[] = { assistant: ["review"], underwriter: ["underwriter"], senior: ["referred"], chief: ["escalated"], compliance: [] }[user.role] as Status[];
   return all.filter((s) => (wanted.includes(s.status) && s.run_status !== "running") || (user.role === "assistant" && s.status === "new" && s.run_status === "failed")).sort((a, b) => urgency(b).score - urgency(a).score);
 }
 /** How long the broker has gone without a reply. Undefined once they have had one. */

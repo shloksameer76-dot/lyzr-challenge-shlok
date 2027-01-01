@@ -18,7 +18,7 @@ const asked = async () => { const id = await add(); await subs.askBroker(id, may
 test("Try a sample adds the same files as dropping them in, once, and falls back to the saved read", async () => {
   const x = await subs.addTrySample(maya), saved = await pipe.savedFor(x.id); assert.equal(x.there, false); assert.ok(saved, "the fingerprints are those of the saved read");
   assert.deepEqual((await subs.getDocs(x.id)).map((d) => d.filename), ["Broker's email", "2_application.pdf", "3_schedule_of_values.xlsx", "4_loss_run.csv"]);
-  await pipe.applySaved(x.id, actor); assert.ok((await subs.getRun(x.id))!.result.saved, "a saved read is labelled"); await assert.rejects(subs.addTrySample(USERS[3]), /Your role/);
+  await pipe.applySaved(x.id, actor); assert.ok((await subs.getRun(x.id))!.result.saved, "a saved read is labelled"); await assert.rejects(subs.addTrySample(USERS[4]), /Your role/);
   const again = await subs.addTrySample(maya); assert.equal(again.there, true);
 });
 test("the first saved read is used, and its letter ties each answer about the sprinklers to a document", async () => {
@@ -40,7 +40,7 @@ test("a reply in someone's own words is kept, and the sample reply can take its 
   await subs.useSampleReply(id, maya);
   assert.deepEqual((await subs.getDocs(id)).map((d) => d.ref), ["D0", "D1", "D2", "D3", "D4", "D5"]); assert.match((await subs.getAside(id))[0].lines[0].text, /only part of the building/);
   await pipe.applySaved(id, actor); const rec = await subs.getRecord(id); assert.equal(rec.check.ok, true); assert.ok(rec.events.some((e) => e.type === "reply_set_aside"));
-  await assert.rejects(subs.useSampleReply(id, maya), /has been read/); await assert.rejects(subs.useSampleReply(id, USERS[3]), /Your role/);
+  await assert.rejects(subs.useSampleReply(id, maya), /has been read/); await assert.rejects(subs.useSampleReply(id, USERS[4]), /Your role/);
 });
 test("a value that matches no document cannot decide a rule", async () => {
   const r = (await subs.getRun(await add()))!.result, area = r.facts.find((f) => f.key === "area_sqft" && f.location === 2)!, off = { ...area, value: "38,200", norm: "38200", verified: false };
@@ -55,7 +55,7 @@ test("the broker is only asked what the guide needs", async () => {
 });
 test("while something is missing the broker is asked first, whatever Triage says and even beside a rule that refers", async () => {
   const { holdToRules } = await import("../src/lib/agents/triage"), { letter } = await import("../src/lib/agents/letter"), r = (await subs.getRun(await add()))!.result, results = r.checks.filter((c) => c.result !== "pass").map((c) => `${c.id} ${c.result}`);
-  assert.deepEqual(results, ["G-01 missing", "G-03 refer", "G-12 conflict"]); assert.deepEqual(guide.allowedActions(r.checks, r.findings), ["ask_broker"]);
+  assert.deepEqual(results, ["G-01 missing", "G-02 refer", "G-03 refer", "G-12 conflict"]); assert.deepEqual(guide.allowedActions(r.checks, r.findings), ["ask_broker"]);
   const held = holdToRules({ ...r.recommendation!, action: "refer", questions: [] }, r.checks, r.findings, r.facts, r), text = letter(held, "Alder Creek", "Nadia Osei").body;
   assert.equal(held.action, "ask_broker"); assert.equal(held.adjusted!.from, "refer"); assert.match(text, /roof/); assert.match(text, /Which is right\?/);
   assert.deepEqual(guide.allowedActions([...r.checks, { ...r.checks[0], id: "G-05", result: "decline" }]), ["decline"], "a decline still comes first");

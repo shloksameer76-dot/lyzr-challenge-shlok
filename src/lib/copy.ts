@@ -2,7 +2,7 @@
 import type { AgentName, CheckResult, Status } from "./domain";
 
 export const PRODUCT = "CaseReady";
-const STATUS: Record<Status, string> = { new: "Being read", review: "With an assistant", broker: "With the broker", underwriter: "With an underwriter", referred: "With the Chief Underwriting Officer", quoted: "Quoted", declined: "Declined" };
+const STATUS: Record<Status, string> = { new: "Being read", review: "With an assistant", broker: "With the broker", underwriter: "With an underwriter", referred: "With the senior underwriter", escalated: "With the Chief Underwriting Officer", quoted: "Quoted", declined: "Declined" };
 export const statusLabel = (s: Status) => STATUS[s];
 export const AGENT: Record<AgentName, { name: string; does: string }> = {
   intake: { name: "Intake", does: "Reads the documents" }, verification: { name: "Verification", does: "Checks our own records" }, risk: { name: "Risk", does: "Weighs the risk" },

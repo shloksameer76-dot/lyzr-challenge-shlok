@@ -23,7 +23,7 @@ export function PathView({ id, steps, start, retry }: { id: string; steps: Step[
     <div className="step" role="tabpanel" id="step" aria-labelledby={`tab-${step.key}`} key={step.key}>
       <header><div><h3>{step.name}</h3><p className="mut">{step.does}</p></div>{step.facts.length > 0 && <dl>{step.facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}</header>
       {step.state === "now" && <p className="pulse say" role="status">{step.line}. What it finds appears here when it finishes.</p>}
-      {step.state === "failed" && <div className="say" role="alert"><p><span className="red">It stopped here.</span> {step.error}</p>{retry ? <button className="btn k" disabled={busy} onClick={again}>{busy ? "Trying again" : "Try again"}</button> : <p className="mut">Maya, Rob or Ingrid can start it again.</p>}</div>}
+      {step.state === "failed" && <div className="say" role="alert"><p><span className="red">It stopped here.</span> {step.error}</p>{retry ? <button className="btn k" disabled={busy} onClick={again}>{busy ? "Trying again" : "Try again"}</button> : <p className="mut">Maya or an underwriter can start it again.</p>}</div>}
       {step.state === "wait" && step.kind !== "person" && <p className="mut say">{step.line === "Waiting for a Gemini key" ? "The agents need a Gemini key on the server before they can read this. The files are stored." : "It starts when the step before it has finished."}</p>}
       {step.people.length > 0 && <section className="hand"><h4>What people changed</h4>{step.people.map((x) => <p key={x}>{x}</p>)}</section>}
       {step.found.map(([title, items]) => <Group key={title} title={title} items={items} />)}

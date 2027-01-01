@@ -4,14 +4,14 @@
  */
 import { type Check, type Fact, type FactKey, type Finding, type Loss, type Question, type Recommendation } from "../domain";
 import { cap, list } from "../format";
-import { answeredBy, conflictsIn, locationsOf, missingFacts } from "../guidelines";
+import { answeredBy, conflictsIn, locationsOf, missingFacts, totalGap } from "../guidelines";
 import { placeName } from "../schedule";
 
 const ASKS: Record<FactKey, [RegExp, string]> = {
   insured_name: [/\bname\b|entity/, "the legal name"], business_description: [/operation|business do|describe|activit/, "a short description of what the business does"], occupancy: [/occup|operation|used? (for|of)|activit/, "what the buildings are used for"], effective_date: [/start|effective|inception/, "the date cover should start"], coverage_requested: [/cover(age)? .*(want|need|request)|which cover|lines/, "the cover wanted"],
   prior_cancellation: [/cancel|non-?renew|not renewed/, "whether any policy was cancelled or not renewed in the last five years"], competing_insurers: [/other insurer|market/, "whether other insurers are looking at this"], ammonia_lb: [/ammonia/, "the amount of ammonia on site"], insulated_panels: [/panel/, "whether there are combustible insulated panels"], dust_collection: [/dust/, "the dust collection"], spray_booth: [/spray|booth/, "the spray booth"], loss_run_valued: [/loss (run|histor)|claims? (histor|record)/, "a loss run that covers the last five years and is dated within the last 90 days"],
   address: [/address/, "the address"], construction: [/construct(ion|ed) (type|class)|type of construct|construction\b(?! (date|year))|built of/, "the construction type"], year_built: [/year (it was )?built|built|year of construction|construction (date|year)|age of/, "the year built"], area_sqft: [/area|square|sq ?ft|size/, "the floor area"], roof_year: [/roof/, "the year of the roof"], sprinklers: [/sprinkler/, "the sprinkler protection"], flood_zone: [/flood/, "the flood zone"],
-  building_value: [/value|insured amount/, "the building value"], contents_value: [/value|contents|insured amount/, "the contents value"], bi_value: [/income|interruption|value/, "the business income value"],
+  stated_total: [/total/, "the total insured value"], building_value: [/value|insured amount/, "the building value"], contents_value: [/value|contents|insured amount/, "the contents value"], bi_value: [/income|interruption|value/, "the business income value"],
 };
 type State = { facts: Fact[]; checks: Check[]; losses?: Loss[]; replied?: string[] };
 /** part and where let several gaps in one building be asked for in a single question. */
@@ -31,6 +31,8 @@ export function needed({ facts, checks, losses = [], replied }: State, findings:
   for (const l of [...new Set(missing.map((m) => m.location))]) for (const m of missing.filter((x) => x.location === l)) out.push({ met: (q) => about(q, m.key, l), question: `Could you tell us ${ASKS[m.key][1]}${at(l)}?`, why: "It is needed before a quote.", part: ASKS[m.key][1], where: at(l) });
   // What the broker has answered is for a person to settle, not for another email.
   for (const c of conflictsIn(facts)) if (!answeredBy(c, replied)) out.push({ met: (q) => about(q, c.key, c.location), question: `The documents differ on ${ASKS[c.key][1]}${at(c.location)}. ${list([...new Map(c.facts.map((f) => [f.doc, `${f.doc} says ${answer(f)}`])).values()])}. Which is right?`, why: "The documents disagree.", both: (q) => c.facts.every((f) => gives(q, f)) && names2(q, c.facts) });
+  const gap = totalGap(facts);
+  if (gap) { const a = `$${gap.stated.toLocaleString("en-US")}`, b = `$${gap.sum.toLocaleString("en-US")}`; out.push({ met: (q) => /total|add up|sum\b/.test(q), both: (q) => bare(q).includes(bare(a)) && bare(q).includes(bare(b)), question: `${gap.fact.enteredBy ? "We have" : `${gap.fact.doc} gives`} a total insured value of ${a}, but the values for the buildings add up to ${b}. Which values are right?`, why: "The insured value does not add up." }); }
   if (checks.some((c) => c.id === "G-07" && c.result === "missing")) out.push({ met: (q) => ASKS.loss_run_valued[0].test(q) || /\bloss(es)?\b.*(year|run)|years of .*(loss|claim)/.test(q), question: "Could you send a loss run that covers the last five years and is dated within the last 90 days?", why: "The claims history is too short or too old." });
   const unread = checks.flatMap((c) => (c.id === "G-01" ? (/^Could not be read: (.+)\.$/.exec(c.detail)?.[1].split(", ") ?? []) : []));
   for (const u of unread) out.push({ met: (q) => q.includes(u.toLowerCase()) || /could not (be )?(read|open)|new copy|resend|readable/.test(q), question: `We could not open ${u}. Could you send it again?`, why: "It has to be read before a quote." });

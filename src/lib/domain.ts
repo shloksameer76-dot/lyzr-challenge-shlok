@@ -16,6 +16,8 @@ export const FACTS = {
   dust_collection: { label: "Dust collection", type: "yesno", perLocation: false, required: false },
   spray_booth: { label: "Enclosed spray booth", type: "yesno", perLocation: false, required: false },
   loss_run_valued: { label: "Loss run valued on", type: "date", perLocation: false, required: true },
+  /** Found by code, never by an agent. See totals.ts. */
+  stated_total: { label: "Total insured value, as stated", type: "money", perLocation: false, required: false },
   address: { label: "Address", type: "text", perLocation: true, required: true },
   construction: { label: "Construction", type: "text", perLocation: true, required: true },
   year_built: { label: "Year built", type: "number", perLocation: true, required: true },
@@ -30,6 +32,8 @@ export const FACTS = {
 
 export type FactKey = keyof typeof FACTS;
 export const FACT_KEYS = Object.keys(FACTS) as [FactKey, ...FactKey[]];
+/** What the agents are asked to read. */
+export const AGENT_KEYS = FACT_KEYS.filter((k) => k !== "stated_total") as [FactKey, ...FactKey[]];
 
 export type Cite = { doc: string; line: number; quote: string };
 /** Set when a person changed what the agents read. */
@@ -57,7 +61,7 @@ export type Recommendation = {
   action: Action; headline: string; summary: string; reasons: Reason[]; counterpoints: Reason[];
   questions: Question[]; conditions: string[]; broker_email: { subject: string; body: string };
   /** set when the guideline checks overrode what the agent proposed */
-  adjusted?: { from: Action; why: string };
+  adjusted?: { from: Action; why: string; /** The read is older than the guide it is now held to. */ older?: boolean };
 };
 
 /** A line the agent saw come back from a stand-in system. Kept so sources can be opened later. */
@@ -90,21 +94,23 @@ export type Doc = { ref: string; filename: string; sha256: string; lines: DocLin
 
 export const EMPTY_RESULT: RunResult = { facts: [], losses: [], premiums: [], notes: [], checks: [], findings: [], records: [], risk: { summary: "", factors: [] }, recommendation: null, stages: [], guidelineVersion: "" };
 
-export type Role = "assistant" | "underwriter" | "senior" | "compliance";
+export type Role = "assistant" | "underwriter" | "senior" | "chief" | "compliance";
 export type User = { id: string; name: string; email: string; role: Role; title: string };
 
 export const USERS: User[] = [
   { id: "u1", name: "Maya Ellison", email: "assistant@tarnfield.example", role: "assistant", title: "Underwriting assistant" },
   { id: "u2", name: "Rob Castellan", email: "underwriter@tarnfield.example", role: "underwriter", title: "Underwriter" },
-  { id: "u3", name: "Ingrid Vale", email: "chief@tarnfield.example", role: "senior", title: "Chief Underwriting Officer" },
+  { id: "u5", name: "Helen Marsh", email: "senior@tarnfield.example", role: "senior", title: "Senior underwriter" },
+  { id: "u3", name: "Ingrid Vale", email: "chief@tarnfield.example", role: "chief", title: "Chief Underwriting Officer" },
   { id: "u4", name: "Samuel Okoro", email: "compliance@tarnfield.example", role: "compliance", title: "Compliance lead" },
 ];
 
 export type Decision = "quote" | "decline" | "refer";
 /** What each role may decide. Compliance and assistants cannot decide at all. */
-export const MAY_DECIDE: Record<Role, Decision[]> = { assistant: [], compliance: [], underwriter: ["quote", "decline", "refer"], senior: ["quote", "decline"] };
-export const MAY_PREPARE: Role[] = ["assistant", "underwriter", "senior"];
+export const MAY_DECIDE: Record<Role, Decision[]> = { assistant: [], compliance: [], underwriter: ["quote", "decline", "refer"], senior: ["quote", "decline", "refer"], chief: ["quote", "decline"] };
+export const MAY_PREPARE: Role[] = ["assistant", "underwriter", "senior", "chief"];
 
-export type Status = "new" | "review" | "underwriter" | "broker" | "referred" | "quoted" | "declined";
+/** "referred" is with the senior underwriter, "escalated" with the Chief Underwriting Officer. */
+export type Status = "new" | "review" | "underwriter" | "broker" | "referred" | "escalated" | "quoted" | "declined";
 export const ACTION_LABEL: Record<Action, string> = { quote: "Quote", refer: "Refer", decline: "Decline", ask_broker: "Ask the broker first" };
 export const isClosed = (s: Status) => s === "quoted" || s === "declined";

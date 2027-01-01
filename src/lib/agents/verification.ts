@@ -3,7 +3,7 @@
  * Code does the lookups every file needs before it is asked. The agent then judges them, and searches again where a name in the documents calls for it.
  */
 import { z } from "zod";
-import { FACTS, FACT_KEYS, type Doc, type Fact, type Finding, type Note, type RecordHit } from "../domain";
+import { FACTS, AGENT_KEYS, type Doc, type Fact, type Finding, type Note, type RecordHit } from "../domain";
 import { levelIn, renderDocs } from "../documents";
 import { checkFact } from "../locate";
 import { runAgent, type OnTool } from "../gemini";
@@ -25,7 +25,7 @@ Then report findings. A finding is something a person should know before decidin
 - sources: the ids of everything it rests on, and never empty. When documents contradict each other, give the id from each document. When something is missing, give G-01 and the address of the location. For something in a document that is not in <facts> or <notes>, give the document and line number, such as D1:12. Use fact ids (F1), loss ids (L1), note ids (N1), check ids (G-02) or record refs from the tools (P-20417, S-7741, H-01).
 - Documents contradict each other only when both give a value. A blank that a later document fills in is an answer, not a contradiction, and is not a finding.
 - other_values: when a document gives a value for one of the facts below that differs from <facts>, or that is not in <facts>, report it here too, so that the rules can weigh both sides. Give the key, the location as <facts> numbers it, the document, the line, the exact words, the value and its norm. Otherwise return an empty list.
-  Keys: ${FACT_KEYS.filter((k) => FACTS[k].type !== "text").map((k) => `${k} (${{ number: "digits", money: "digits", date: "YYYY-MM-DD", yesno: "yes or no", sprinkler: "full, partial or none", zone: "zone code" }[FACTS[k].type as "number"]})`).join(", ")}.
+  Keys: ${AGENT_KEYS.filter((k) => FACTS[k].type !== "text").map((k) => `${k} (${{ number: "digits", money: "digits", date: "YYYY-MM-DD", yesno: "yes or no", sprinkler: "full, partial or none", zone: "zone code" }[FACTS[k].type as "number"]})`).join(", ")}.
 - Do not repeat a rule result the code already gave unless you add something to it. Do not report near matches that turned out to be other businesses.
 - Report no more than 6. If nothing is wrong, return an empty list.`;
 
@@ -33,7 +33,7 @@ Then report findings. A finding is something a person should know before decidin
 const OTHER_NAME = /\b(former(ly)?|previously (known|called)|trad(ed|ing) (as|name)|d\/?b\/?a|parent|subsidiary|affiliat\w+|renamed|(also )?known as|sister company|predecessor|successor|acquired|took over|under the name|changed (its|their) name|reorgani[sz]ed)\b/i;
 export const VerificationOutput = z.object({
   findings: z.array(z.object({ severity: z.enum(["info", "attention", "serious"]), title: z.string(), detail: z.string(), sources: z.array(z.string()) })),
-  other_values: z.array(z.object({ key: z.enum(FACT_KEYS), location: z.number().int(), doc: z.string(), line: z.number().int(), quote: z.string(), value: z.string(), norm: z.string() })).default([]),
+  other_values: z.array(z.object({ key: z.enum(AGENT_KEYS), location: z.number().int(), doc: z.string(), line: z.number().int(), quote: z.string(), value: z.string(), norm: z.string() })).default([]),
 });
 
 export async function verificationAgent(state: FileState, broker: string, docs: Doc[], onTool?: OnTool, onLookup?: OnTool) {
@@ -124,7 +124,7 @@ export function fullSources(f: { title: string; detail: string }, given: string[
 
 /** True when a finding calls a value contradictory, although code has compared every value that was given and they agree. Our own records are a different matter. */
 export function noConflict(f: { title: string }, ids: string[], state: FileState): boolean {
-  const title = f.title.toLowerCase(), keys = FACT_KEYS.filter((k) => FACTS[k].type !== "text" && title.includes(FACTS[k].label.toLowerCase().replace(/s$/, "")));
+  const title = f.title.toLowerCase(), keys = AGENT_KEYS.filter((k) => FACTS[k].type !== "text" && title.includes(FACTS[k].label.toLowerCase().replace(/s$/, "")));
   return /conflict|contradict|disagree|inconsisten|discrepan|\bdiffer/.test(title) && keys.length > 0 && !ids.some((x) => /^[PSBH]-/.test(x)) && !conflictsIn(state.facts).some((c) => keys.includes(c.key));
 }
 

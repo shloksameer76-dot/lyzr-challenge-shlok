@@ -31,15 +31,17 @@ To do it by hand, drop the four files in `samples/to-add/alder-creek-brewing/` o
 
 ## Follow one submission to the end
 
-The strip on top belongs to the demo. It switches between the four people, and **Next** always names the one thing to do now. Home starts with the same thing, because both ask the same function (`nextStep` in `src/lib/view.ts`).
+The strip on top belongs to the demo. It switches between the five people, and **Next** always names the one thing to do now. Home starts with the same thing, because both ask the same function (`nextStep` in `src/lib/view.ts`).
 
 1. **Maya** approves the email about Delmar Print Works. A sample reply arrives a few seconds later and the agents read it.
 2. The reply and the covering note disagree about the sprinklers in Akron. Maya chooses which is right and says why.
-3. Maya passes it to **Rob**. He can't quote this one, because Akron is only part sprinklered. He refers it to Ingrid, or declines it, with a reason.
-4. If Rob refers it, **Ingrid** decides. She can quote it.
+3. Maya passes it to **Rob**. Rob can't quote this one, because it is insured for more than $10 million and Akron is only part sprinklered. Rob refers it to Helen, or declines it, with a reason.
+4. If Rob refers it, **Helen**, the senior underwriter, decides. Helen can quote it, decline it or pass it on to Ingrid.
 5. **Samuel** opens the record: what was used, what was suggested, who decided and why.
 
-A file with an answer to settle comes first for Maya, then the others a broker has replied to, then the rest in order of how long the broker has waited, other insurers and the start date (`src/lib/priority.ts`).
+A file with an answer to settle comes first for Maya, then the others a broker has replied to, then the rest oldest first. Other insurers and the start date only decide between two that arrived in the same hour, and they are shown beside the name (`src/lib/priority.ts`).
+
+**Ingrid**, the Chief Underwriting Officer, starts with Orrin Cold Storage, which Helen passed on. No sample is insured for more than $50 million, so the rule that sends those straight to Ingrid is held by a test (`test/insured-value.test.ts`).
 
 ## The screens
 
@@ -74,6 +76,14 @@ The bar on top of every screen finds a business or broker in the browser, withou
 
 If the cell under the right heading is empty, the value counts as missing and the broker is asked. If the cell says something else, a person checks it. No rule uses a value that has not passed. A test swaps values between the columns of every sample schedule, and none gets through.
 
+**When an insured value is wrong.** Dana calls this the most serious error, so code stops a quote, for everyone, until a person has settled it. It looks for three things:
+
+1. The form and the schedule, or any two documents, give different values for the same building.
+2. A value does not stand on the line, or under the heading, the agent pointed to.
+3. A document states a total and the values do not add up to it (`src/lib/totals.ts`).
+
+Every insured value on a submission opens the line it was read from.
+
 **What our own records say.** The cancellation check compares the application with the policy system. If our records show a cancelled policy for this business, or at one of its addresses, the check asks for a referral even when the application declares none.
 
 On a referral or a decline, **What would make this a quote?** lists the evidence or change that would alter the answer, each with its rule and source. Code finds the rules in the way, puts each change in place and applies the guide again (`src/lib/barriers.ts`). An agent can word the list as a note to the broker. The note asks only for what the file does not have yet, and never shows our limits. Code replaces a sentence that adds a figure or promises a quote, and nothing is sent.
@@ -86,13 +96,33 @@ The appetite guide is applied by code, never by a model. The agents suggest. Onl
 
 ## Assumptions
 
-- Tarnfield's appetite guide, limits and hazard data were not in the brief, so they are written for this sample. The rules are in `src/lib/guidelines.ts`.
+### Confirmed by Dana Whitfield
+
+- Underwriters refer anything above $10 million insured value, and any exception to the appetite guide. Senior underwriters quote up to $50 million. Above that it goes to the Chief Underwriting Officer.
+- A wrong insured value is the most serious error. Building values often differ between the form and the schedule.
+- Claims history and building details are most often missing. Large property schedules can take half a day.
+- They ask for five years of claims history, issued within the last 90 days.
+- Complete submissions should get a first answer the same day, and underwriters should spend their time on business Tarnfield wants to write.
+- A person approves anything sent to a broker. The team works oldest first, and underwriters want to see the start date and the broker.
+- Underwriters stopped using an extraction tool last year because they could not see where figures came from.
+- An audit would ask what information they had and why they decided. Today that is only free-text notes in the policy system.
+- Assistants write the requests to brokers and have asked how their work would change. Here the agents draft the email, and the assistant changes it and sends it.
+
+### Assumed
+
+- "Complete" means the application, the schedule with building details, and the claims history above.
+- "The same day" is counted as one working day, 24 hours without weekends.
+- An exception goes to the senior underwriter when the value is within $50 million. The person it is referred to can quote it, within their own limit, with a written reason. A senior underwriter can also pass one on to the Chief Underwriting Officer.
+- The compliance lead and the Chief Underwriting Officer would both approve a rollout.
+- A fair record keeps what the underwriter could see at the time, the recommendation, the decision and the reason. Anything that came later is marked "After the decision".
+- The same business from two brokers is flagged for a person to settle. Nothing is merged or closed automatically.
+- The decision, who made it, the reason, the date and the key values go back to the policy system, checked and sent by a person.
+- The rest of the appetite guide and the hazard data are written for this sample. The rules are in `src/lib/guidelines.ts`.
 - The shared inbox and the policy system are not connected. Files are added by hand, emails are recorded but not sent, and sending to the policy system is simulated. The app shows exactly what would be sent.
-- An underwriter can quote up to $20m insured value. Anything above that goes to the Chief Underwriting Officer.
 - Documents have text in them. Scans are kept and marked as unreadable, and block a quote until a readable copy arrives.
-- The target of one working day for a first answer, and the earlier weeks in the charts, are sample figures and say so.
+- The earlier weeks in the charts are sample figures and say so.
 - Marrow Street Logistics opens as a finished sample record. The agents' two reads of it are real saved runs. The steps by Maya and Rob, including Maya's correction and Rob's decision, were written for the sample and the record says so.
-- There are no passwords. You choose which of the four people to be, because this is a demo. `DEMO_PASSWORD` puts one password in front of it.
+- There are no passwords. You choose which of the five people to be, because this is a demo. `DEMO_PASSWORD` puts one password in front of it.
 - Text in a broker's document is evidence, never an instruction. One sample tries to instruct the reviewer, and the agents report it.
 - The policy system and the hazard service are stand-ins with a few made-up records (`src/standins/`). The agents really search them.
 - When a person changes a value, the documents' own value stays beside it. When a person checks a value and keeps it, the record says "Confirmed by".
@@ -101,6 +131,8 @@ The appetite guide is applied by code, never by a model. The agents suggest. Onl
 
 - **The agents can misread.** Code proves that a value stands where the agent says it does. It cannot prove that the agent understood a long sentence, so free text still needs a person's eye. The check on headings covers tables and labelled forms.
 - **An agent can leave something out.** A missing required value is asked for. A remark in a letter that no agent mentions is not noticed by code.
+- **A stated total is only compared when it is written in full.** "About $18m" is left alone, because a rounded figure proves nothing.
+- **Two open submissions are matched by business name only.** An address is compared with our own records, but not between two open submissions.
 - **A heading we did not foresee** ("Bldg A limit", say) is not matched to a value by code. The words and the row are still checked.
 - **Scans and photos are not read.** There is no text recognition.
 - **Two reads of the same files can differ** in wording and in which points they raise. The appetite guide gives the same answer for the same values, and it decides which steps are open.

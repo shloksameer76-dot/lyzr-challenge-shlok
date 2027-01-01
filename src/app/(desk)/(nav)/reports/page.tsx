@@ -3,7 +3,7 @@ import { Av } from "@/components/bits";
 import { Bars, Behind, Open, type Line, type Set_ } from "@/components/behind";
 import { AgreeChart, WaitChart } from "@/components/chart";
 import { requireUser } from "@/lib/auth";
-import { INGRID, MAYA, ROB, getFigures } from "@/lib/desk";
+import { HELEN, INGRID, MAYA, ROB, getFigures } from "@/lib/desk";
 import { total } from "@/lib/figures";
 import { DONE, count, money, span, suggests, type Row } from "@/lib/view";
 
@@ -28,7 +28,7 @@ export default async function Reports() {
   F.brokers.forEach((b, i) => { rowsOf(`b-${i}`, b.name, b.rows); rowsOf(`s-${i}`, `${b.name}, arrived incomplete`, b.short); });
   put("emails", "Emails to brokers", count(F.asked.length, "email"), F.asked.map((a) => ({ id: a.r.id, href: `/submissions/${a.r.id}?tab=emails`, name: a.r.insured, text: `${a.by} asked ${a.r.contact}`, end: a.days === null ? `Waiting ${span(a.soFar)}` : `Answered in ${span(a.days)}` })));
   F.way.forEach((w) => rowsOf(`w-${w.key}`, w.label, w.rows));
-  const team = [MAYA, ROB, INGRID].map((u) => { const rows = F.held(u.id), mine = F.deciders.find((d) => d.user.id === u.id)?.rows ?? []; return { u, k: rowsOf(`p-${u.id}`, `With ${u.name}`, rows), rows, late: rows.filter((r) => r.late).length, mine, against: mine.filter((r) => r.decided.differs).length }; });
+  const team = [MAYA, ROB, HELEN, INGRID].map((u) => { const rows = F.held(u.id), mine = F.deciders.find((d) => d.user.id === u.id)?.rows ?? []; return { u, k: rowsOf(`p-${u.id}`, `With ${u.name}`, rows), rows, late: rows.filter((r) => r.late).length, mine, against: mine.filter((r) => r.decided.differs).length }; });
   const all = F.outcomes.reduce((n, o) => n + o.value, 0);
 
   return <main className="pg" id="main"><div className="in"><h1>Reports</h1><p className="mut">Counted from the submissions and records on this desk. Choose any figure to see what is behind it.</p>

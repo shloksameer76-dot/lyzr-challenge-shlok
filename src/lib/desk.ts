@@ -20,6 +20,6 @@ export const getFigures = cache(async () => {
   return figures(subs, rows, events.map(({ payload, ...e }) => ({ ...e, p: JSON.parse(payload) })), now);
 });
 export const hasReply = (s: ListRow) => !!s.sample && s.sample !== "earlier" && !!sampleMeta(s.sample).reply;
-export const [MAYA, ROB, INGRID, SAMUEL] = USERS;
+export const [MAYA, ROB, HELEN, INGRID, SAMUEL] = USERS;
 export { agentWork } from "./figures";
 export { time } from "./format";

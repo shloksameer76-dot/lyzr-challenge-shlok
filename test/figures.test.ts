@@ -7,7 +7,7 @@ import { agree } from "./agree";
 
 process.env.PGLITE_DIR = "memory"; process.env.GEMINI_API_KEY = "test"; process.env.SAVED_RUNS_DIR = "/tmp/caseready-no-saved-runs"; process.env.GEMINI_RPM = "10000"; process.env.GEMINI_RPD = "10000";
 let fake: Awaited<ReturnType<typeof startFake>>, subs: typeof import("../src/lib/submissions"), pipe: typeof import("../src/lib/agents/orchestrator"), desk: typeof import("../src/lib/desk"), filters: typeof import("../src/lib/filters"), fig: typeof import("../src/lib/figures"), path: typeof import("../src/lib/path");
-const [maya, rob, ingrid, sam] = USERS, actor = { name: "Test", role: "test" };
+const [maya, rob, helen, ingrid, sam] = USERS, actor = { name: "Test", role: "test" };
 const id = async (name: string) => (await subs.listSubmissions()).find((s) => s.insured.startsWith(name))!.id;
 before(async () => {
   fake = await startFake(); process.env.GOOGLE_GEMINI_BASE_URL = fake.url;
@@ -21,9 +21,9 @@ test("every page still agrees after a full day's work", async () => {
   for (const s of (await subs.listSubmissions()).filter((x) => x.docs)) await pipe.runPipeline(s.id, actor, false);
   const x = await id("Marrow"), tolland = await id("Tolland");
   await subs.askBroker(x, maya, "Details", "Please send the claims history."); await subs.addReply(x, maya, "Here it is.", []);
-  await subs.passToUnderwriter(tolland, maya); await subs.decide(tolland, rob, "refer", "I would like a second opinion on the dust collection.", (await subs.getRun(tolland))!.version); await subs.decide(tolland, ingrid, "decline", "The dust collection is not good enough for us.", (await subs.getRun(tolland))!.version);
+  await subs.passToUnderwriter(tolland, maya); await subs.decide(tolland, rob, "refer", "I would like a second opinion on the dust collection.", (await subs.getRun(tolland))!.version); await subs.decide(tolland, helen, "decline", "The dust collection is not good enough for us.", (await subs.getRun(tolland))!.version);
   const F = await agree();
-  assert.deepEqual([F.open.length, F.week.length, F.asked.length, F.replied.length], [7, 6, 1, 1]); assert.deepEqual(F.turned.slice(0, 2).map((t) => [t.r.insured, t.act, t.by]), [["Tolland Furniture", "decline", ingrid.name], ["Tolland Furniture", "refer", rob.name]]);
+  assert.deepEqual([F.open.length, F.week.length, F.asked.length, F.replied.length], [7, 6, 1, 1]); assert.deepEqual(F.turned.slice(0, 2).map((t) => [t.r.insured, t.act, t.by]), [["Tolland Furniture", "decline", helen.name], ["Tolland Furniture", "refer", rob.name]]);
   assert.ok(F.answers.some((a) => a.r.id === x), "asking the broker is a first answer"); assert.ok(F.against.some((r) => r.id === tolland));
   assert.equal(filters.listed((await desk.getDesk()).rows, "mine", sam).length, 0);
 });

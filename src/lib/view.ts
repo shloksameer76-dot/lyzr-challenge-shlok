@@ -1,18 +1,18 @@
 /** Turns a stored submission into the lines people read. Everything here is worked out from the file, so it is the same for a sample and for a submission added a minute ago. */
 import { WHY } from "./copy";
 import { FACTS, USERS, isClosed, type Action, type Check, type Decision, type Fact, type FactKey, type RunResult, type Status, type User } from "./domain";
-import { LIMITS, bestFact, conflictsIn, lossSummary, missingFacts, totalInsuredValue, unmatchedFacts } from "./guidelines";
+import { LIMITS, bestFact, conflictsIn, lossSummary, missingFacts, totalGap, totalInsuredValue, unmatchedFacts } from "./guidelines";
 import { daysWaiting, urgency, workingDays } from "./priority";
 import { locations, placeName } from "./schedule";
 import type { ListRow } from "./submissions";
 import { cap, count, list, money, span } from "./format";
 export * from "./format";
 
-const [MAYA, ROB, INGRID] = USERS;
+const [MAYA, ROB, HELEN, INGRID] = USERS;
 const lower = (s: string) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 
 /** Who holds a file. The demo has one person in each role. */
-export const holder = (s: Pick<ListRow, "status">): User | "broker" | null => isClosed(s.status) ? null : s.status === "broker" ? "broker" : s.status === "underwriter" ? ROB : s.status === "referred" ? INGRID : MAYA;
+export const holder = (s: Pick<ListRow, "status">): User | "broker" | null => isClosed(s.status) ? null : s.status === "broker" ? "broker" : s.status === "underwriter" ? ROB : s.status === "referred" ? HELEN : s.status === "escalated" ? INGRID : MAYA;
 
 /** "Printing plant, 3 sites in OH", from what was read. */
 function kindOf(s: ListRow): string {
@@ -33,7 +33,7 @@ export function whyLine(r: RunResult, twin?: string): string {
   const serious = r.findings.find((f) => f.severity === "serious");
   if (serious) return `${serious.title.replace(/\.$/, "")}.`;
   const ls = lossSummary(r.losses, r.premiums), sites = (id: string) => [...new Set(bad.filter((c) => c.id === id).map((c) => /location (\d+)/.exec(c.detail)?.[1]).filter(Boolean))].map((l) => placeName(r.facts, Number(l)));
-  const p: string[] = [];
+  const p: string[] = totalGap(r.facts) ? ["the values don’t add up to the stated total"] : [];
   if (has("G-02")) p.push(`over the ${money(LIMITS.underwriterTiv).replace(".0", "")} limit`);
   if (has("G-06")) p.push(`claims are ${Math.round(ls.ratio! * 100)}% of premium, and our limit is ${LIMITS.lossRatio * 100}%`);
   if (has("G-03")) { const c = bad.find((x) => x.id === "G-03")!, n = /with no sprinkler/.test(c.detail) ? "has no sprinklers" : "is only part sprinklered"; p.push(`${sites("G-03")[0] ?? "the building"} ${n}`); }
@@ -58,13 +58,13 @@ export function gapsOf(r: RunResult): Gap {
   const unread = r.unreadable ?? [], conflict = conf.map((c) => `${FACTS[c.key].label.toLowerCase()}${at(facts, c.location)}`), serious = r.findings.find((f) => f.severity === "serious");
   // An amount in the claims history is checked in the same way as any other value.
   const check = unmatchedFacts(facts).length + [...r.losses, ...r.premiums].filter((x) => !x.verified && !x.enteredBy).length, toCheck = `${count(check, "value")} to check against the documents`, checks = check ? ` ${toCheck}.` : "";
-  const n = missing.length + conflict.length + unread.length + check, lead = !conflict.length && !unread.length && missing.length > 0;
-  const titles = [...conflict.map((c) => `The documents disagree about ${c}`), ...unread.map((u) => `${u} can’t be read`), ...missing.map(cap)];
+  const sums = totalGap(facts) ? ["The insured value doesn’t add up"] : [], n = missing.length + conflict.length + unread.length + check + sums.length, lead = !sums.length && !conflict.length && !unread.length && missing.length > 0;
+  const titles = [...sums, ...conflict.map((c) => `The documents disagree about ${c}`), ...unread.map((u) => `${u} can’t be read`), ...missing.map(cap)];
   // Every detail can be there and a question still be open, for example who represents the client.
   if (!titles.length && !check && r.recommendation?.action === "ask_broker") return { n, settle: 0, check, missing: false, title: (serious?.title ?? r.recommendation.questions.find((q) => q.blocks_decision)?.question ?? r.recommendation.headline).replace(/\.$/, ""), note: "Every detail is here, but this has to be answered first." };
   if (!titles.length && check) return { n, settle: 0, check, missing: false, title: toCheck, note: `The agents read ${check === 1 ? "it" : "them"}, but the line could not be found.` };
   if (!titles.length) return { n, settle: 0, check, missing: false, title: "Nothing", note: serious ? `${serious.title.replace(/\.$/, "")}.` : "" };
-  return { n, settle: conf.length, check, missing: lead, title: titles[0], note: (titles.length > 1 ? `Also missing: ${list([...missing.slice(conflict.length || unread.length ? 0 : 1)]) || titles[1]}.` : serious ? `${serious.title.replace(/\.$/, "")}.` : "") + checks };
+  return { n, settle: conf.length, check, missing: lead, title: titles[0], note: (titles.length > 1 ? `Also missing: ${list([...missing.slice(sums.length || conflict.length || unread.length ? 0 : 1)]) || titles[1]}.` : serious ? `${serious.title.replace(/\.$/, "")}.` : "") + checks };
 }
 /** The same, as one or two sentences for Home. */
 function gapLine(r: RunResult, replied: boolean, first: string): string {
@@ -77,7 +77,7 @@ function gapLine(r: RunResult, replied: boolean, first: string): string {
 }
 
 export type Row = {
-  id: string; insured: string; kind: string; broker: string; contact: string; first: string; status: Status; holder: "u1" | "u2" | "u3" | "broker" | null; holderName: string;
+  id: string; insured: string; kind: string; broker: string; contact: string; first: string; status: Status; holder: "u1" | "u2" | "u3" | "u5" | "broker" | null; holderName: string; /** Who referred it, while it waits for the person it was referred to. */ referredBy: string | null;
   value: number; limit: boolean; days: number; late: boolean; waited: string; starts: string | null; firstAnswer: number | null; answeredAt: string | null;
   /** null once it has been read */
   reading: "running" | "failed" | "waiting" | null; error: string | null; stale: boolean;
@@ -92,7 +92,7 @@ export function toRow(s: ListRow, all: ListRow[], now = new Date()): Row {
   const reading = done ? null : s.run_status === "running" ? "running" : s.run_status === "failed" ? "failed" : isClosed(s.status) ? null : "waiting";
   const u = urgency(s, now), reasons = [...(u.rivals ? [WHY.rivals] : []), ...(u.starts !== undefined && u.starts <= 30 ? [WHY.starts(u.starts)] : [])];
   return {
-    id: s.id, insured: s.insured || "Name not read yet", kind: kindOf(s), broker: s.broker, contact: s.contact, first, status: s.status, holder: h === "broker" ? "broker" : ((h?.id as "u1") ?? null), holderName: h === "broker" ? s.contact : (h?.name ?? ""),
+    id: s.id, insured: s.insured || "Name not read yet", kind: kindOf(s), referredBy: s.status === "referred" || s.status === "escalated" ? (d?.by ?? null) : null, broker: s.broker, contact: s.contact, first, status: s.status, holder: h === "broker" ? "broker" : ((h?.id as "u1") ?? null), holderName: h === "broker" ? s.contact : (h?.name ?? ""),
     value, limit: value > LIMITS.underwriterTiv, days, late, waited: span(days), starts: s.effective_date, firstAnswer: s.first_response_at ? workingDays(new Date(s.received_at), new Date(s.first_response_at)) : null, answeredAt: s.first_response_at ? new Date(s.first_response_at).toISOString() : null,
     reading, error: s.run_error, stale: !!s.stale, act: done ? (rec?.action ?? null) : null, why: r && done ? whyLine(r, twin) : "", line: r && done ? gapLine(r, replied, first) : reading === "failed" ? `The agents stopped. ${s.run_error ?? ""}` : "The agents are reading it.",
     gap, settle, asks, replied, nudged: s.nudged, reasons, tab: asks ? "emails" : "overview", step: reading === "failed" ? "Try again" : reading ? "Open" : s.stale ? "Check again" : asks ? `Email ${s.contact}` : settle ? "Choose the answer" : gap.check ? "Check the values" : "Pass on", docs: s.docs,

@@ -15,7 +15,7 @@ const held = (r: Row) => `It is with ${r.holderName}`, now = (r: Row) => (r.read
 /** The three questions under the bar on Intelligence, for what is on the desk today. */
 export function ideasFor(F: Figures): string[] {
   const most = F.points(F.open)[0]?.r, past = F.against[0] ?? F.decided[0];
-  return [...(most ? [`What is ${most.insured} still missing?`] : []), ...(F.late.length ? ["Who has waited longest, and why?"] : []), ...(past ? [`Why was ${past.insured} ${DONE[past.decided.act].toLowerCase()}?`] : []), "Which submissions are over the $20m limit?"].slice(0, 3);
+  return [...(most ? [`What is ${most.insured} still missing?`] : []), ...(F.late.length ? ["Who has waited longest, and why?"] : []), ...(past ? [`Why was ${past.insured} ${DONE[past.decided.act].toLowerCase()}?`] : []), "Which submissions are over the $10m limit?"].slice(0, 3);
 }
 export function fromFigures(question: string, F: Figures): Pick<Answer, "answer" | "sources"> | undefined {
   const t = question.trim(), named = <T extends Row>(rows: T[], name: string) => { const n = name.trim().toLowerCase(), hits = rows.filter((r) => r.insured.toLowerCase() === n || (n.length > 3 && r.insured.toLowerCase().split(" ")[0] === n)); return hits.length === 1 ? hits[0] : undefined; };
@@ -23,9 +23,9 @@ export function fromFigures(question: string, F: Figures): Pick<Answer, "answer"
     const r = queue(F)[0];
     return r ? { answer: `${r.insured} has waited longest: ${r.waited}. ${held(r)}. ${now(r)}`, sources: [src(r)] } : { answer: "Nobody is waiting for us right now.", sources: [DESK] };
   }
-  if (/^(which|what) submissions are over (the|our) \$20m limit\??$/i.test(t)) {
+  if (/^(which|what) submissions are over (the|our) \$10m limit\??$/i.test(t)) {
     const rows = F.open.filter((r) => r.limit);
-    return { answer: rows.length ? `${count(rows.length, "open submission")} ${rows.length === 1 ? "is" : "are"} over the $20m limit: ${list(rows.map((r) => `${r.insured} at ${money(r.value)}, with ${r.holderName}`))}.` : "No open submission is over the $20m limit.", sources: rows.length ? rows.map(src) : [DESK] };
+    return { answer: rows.length ? `${count(rows.length, "open submission")} ${rows.length === 1 ? "is" : "are"} over the $10m limit: ${list(rows.map((r) => `${r.insured} at ${money(r.value)}, with ${r.holderName}`))}.` : "No open submission is over the $10m limit.", sources: rows.length ? rows.map(src) : [DESK] };
   }
   const miss = /^what is (.+?) (?:still )?missing\??$/i.exec(t), open = miss && named(F.open, miss[1]);
   if (open) {

@@ -1,14 +1,15 @@
 /** Intake Agent: documents in, facts out. Code then checks that every quote is really in the document. */
 import { z } from "zod";
-import { FACTS, FACT_KEYS, type Doc, type Fact, type Loss, type Note, type Premium } from "../domain";
+import { FACTS, AGENT_KEYS, type Doc, type Fact, type Loss, type Note, type Premium } from "../domain";
 import { findQuote, renderDocs } from "../documents";
 import { matchAmount, matchFact, tidy } from "../locate";
 import { unmatchedFacts } from "../guidelines";
 import { keepEarlier } from "./keep";
+import { withTotals } from "../totals";
 import { runAgent } from "../gemini";
 import { COMMON, stageInfo } from "./shared";
 
-const factList = FACT_KEYS.map((k) => `- ${k}: ${FACTS[k].label}. ${FACTS[k].perLocation ? "One per location." : "Whole business, location 0."} Type ${FACTS[k].type}.`).join("\n");
+const factList = AGENT_KEYS.map((k) => `- ${k}: ${FACTS[k].label}. ${FACTS[k].perLocation ? "One per location." : "Whole business, location 0."} Type ${FACTS[k].type}.`).join("\n");
 
 export const INTAKE_PROMPT = `${COMMON}
 
@@ -31,7 +32,7 @@ Rules
 
 const cite = { doc: z.string(), line: z.number().int(), quote: z.string() };
 export const IntakeOutput = z.object({
-  facts: z.array(z.object({ key: z.enum(FACT_KEYS), location: z.number().int(), value: z.string(), norm: z.string(), ...cite })),
+  facts: z.array(z.object({ key: z.enum(AGENT_KEYS), location: z.number().int(), value: z.string(), norm: z.string(), ...cite })),
   losses: z.array(z.object({ date: z.string(), line_of_business: z.string(), description: z.string(), incurred: z.number(), ...cite })),
   premiums: z.array(z.object({ period: z.string(), amount: z.number(), ...cite })),
   notes: z.array(z.object({ text: z.string(), ...cite })),
@@ -77,12 +78,12 @@ export function checkIntake(out: Output, docs: Doc[]) {
   const facts: Fact[] = matched.filter((f) => f.verified || !held.has(key(f)))
     .filter((f) => { const k = [[f.key, f.location, f.doc, words(f.norm)].join("|"), ...whole(f)]; if (k.some((x) => seen.has(x))) return false; k.forEach((x) => seen.add(x)); return true; })
     .map((f, i) => ({ id: `F${i + 1}`, ...f }));
-  const losses: Loss[] = out.losses.map((l, i) => ({ id: `L${i + 1}`, ...matchAmount(docs, l, l.incurred, l.date) }));
+  const found = withTotals(facts, docs), losses: Loss[] = out.losses.map((l, i) => ({ id: `L${i + 1}`, ...matchAmount(docs, l, l.incurred, l.date) }));
   const premiums: Premium[] = out.premiums.map((p, i) => ({ id: `R${i + 1}`, ...matchAmount(docs, p, p.amount, p.period) }));
   const notes: Note[] = out.notes.slice(0, 8).map((x, i) => {
     const n = tidy(x, docs), line = findQuote(docs.find((d) => d.ref === n.doc), n), others = line || n.quote.split(/\s+/).length < 4 ? [] : docs.filter((d) => findQuote(d, { ...n, doc: d.ref }));
     const doc = others.length === 1 ? others[0] : undefined, at = line || (doc ? findQuote(doc, { ...n, doc: doc.ref }) : 0);
     return { id: `N${i + 1}`, ...n, ...(doc ? { doc: doc.ref } : {}), line: at || n.line, verified: at > 0 };
   });
-  return { facts, losses, premiums, notes, blank: tested.length - matched.length };
+  return { facts: found, losses, premiums, notes, blank: tested.length - matched.length };
 }

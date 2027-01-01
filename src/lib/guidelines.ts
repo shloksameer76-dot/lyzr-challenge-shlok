@@ -2,15 +2,15 @@
  * Tarnfield's appetite guide (a stand-in written for this product) and the code that applies them.
  * Anything with a number or a limit is decided here, in code, and never by a model.
  */
-import { FACTS, FACT_KEYS, type Action, type Check, type Fact, type FactKey, type Finding, type Loss, type Premium, type RecordHit } from "./domain";
+import { FACTS, FACT_KEYS, USERS, type Role, type User, type Action, type Check, type Fact, type FactKey, type Finding, type Loss, type Premium, type RecordHit } from "./domain";
 import { hazardFor } from "../standins/policy-system";
 
-export const GUIDELINE_VERSION = "2026.3";
-export const LIMITS = { underwriterTiv: 20_000_000, sprinklerArea: 25_000, roofAge: 20, lossRatio: 0.6, lossYears: 5, lossRunDays: 90, ammoniaLb: 10_000 };
+export const GUIDELINE_VERSION = "2026.4";
+export const LIMITS = { underwriterTiv: 10_000_000, seniorTiv: 50_000_000, sprinklerArea: 25_000, roofAge: 20, lossRatio: 0.6, lossYears: 5, lossRunDays: 90, ammoniaLb: 10_000 };
 
 export const GUIDELINES: { id: string; title: string; text: string }[] = [
   { id: "G-01", title: "Information needed to quote", text: "A quote needs the legal name, operations, start date, cancellation history, a dated loss run and, for every building, its address, construction, year built, area, roof year, sprinkler protection and values." },
-  { id: "G-02", title: "Underwriter authority", text: "An underwriter may quote up to $20,000,000 total insured value. Above that the submission is referred to the Chief Underwriting Officer." },
+  { id: "G-02", title: "Underwriter authority", text: "An underwriter may quote up to $10,000,000 total insured value, and refers anything above it. A senior underwriter may quote up to $50,000,000. Above that only the Chief Underwriting Officer may. Any exception to this guide is referred too." },
   { id: "G-03", title: "Sprinkler protection", text: "Buildings over 25,000 sq ft used for storage, processing or manufacturing need full sprinkler protection. Partial or no protection is referred." },
   { id: "G-04", title: "Roof age", text: "A roof older than 20 years is referred for a roof survey." },
   { id: "G-05", title: "Flood", text: "Buildings in flood zones beginning with A or V are outside appetite and are declined. The hazard service prevails over the zone given by the broker." },
@@ -20,7 +20,7 @@ export const GUIDELINES: { id: string; title: string; text: string }[] = [
   { id: "G-09", title: "Combustible insulated panels", text: "Expanded polystyrene or polyurethane core panels are referred." },
   { id: "G-10", title: "Cancellation history", text: "Any cancellation or non-renewal in the last five years is referred." },
   { id: "G-11", title: "Woodworking", text: "Woodworking needs dust collection, and any spray finishing needs an enclosed booth. If either is absent, refer." },
-  { id: "G-12", title: "Conflicting information", text: "Where documents disagree on a fact, the difference is resolved with the broker before a quote. An independent survey is preferred to a broker statement." },
+  { id: "G-12", title: "Conflicting information", text: "Where documents disagree on a fact, the difference is resolved with the broker before a quote. An independent survey is preferred to a broker statement. Values that do not add up to the stated total are treated the same way." },
   { id: "G-13", title: "Same business from two brokers", text: "If the business is already open with another broker, no terms are released until a broker of record letter settles who represents the client." },
   { id: "G-14", title: "Undisclosed history", text: "If our own records contradict a statement in the application, refer and tell the compliance lead. Do not accuse the broker. Ask for an explanation." },
   { id: "G-15", title: "Liability loss pattern", text: "Three or more similar liability claims in five years suggest a premises problem. Refer, and ask what has been done to correct it." },
@@ -90,6 +90,18 @@ export function totalInsuredValue(facts: Fact[]) {
   return { total: used.reduce((s, f) => s + num(f)!, 0), used };
 }
 
+/** Who a referral goes to. Up to the senior underwriter's limit it is theirs, and above that, or from them, it is the Chief Underwriting Officer's. */
+export const refersTo = (from: Role, total: number): User => USERS.find((u) => u.role === (from === "senior" || total > LIMITS.seniorTiv ? "chief" : "senior"))!;
+/** True while the insured value is in doubt: documents that differ on a value, a value nobody has matched to its line, or a total the values do not add up to. Nobody can quote then, whatever their limit. */
+export const valueInDoubt = (facts: Fact[]) => !!totalGap(facts) || [...conflictsIn(facts), ...unmatchedFacts(facts)].some((c) => /_value$|^stated_total$/.test(c.key));
+/** What a document states as the total against what its values add up to. Nothing is said until every building has its values, and while the documents still disagree about one of them. */
+export function totalGap(facts: Fact[]): { stated: number; sum: number; fact: Fact } | null {
+  const fact = bestFact(facts.filter(usable), "stated_total"), stated = num(fact); if (!fact || stated === undefined) return null;
+  const keys: FactKey[] = ["building_value", "contents_value", "bi_value"];
+  if (locationsOf(facts).some((l) => keys.slice(0, 2).some((k) => !factsFor(facts, k, l).some(usable))) || [...conflictsIn(facts), ...unmatchedFacts(facts)].some((c) => keys.includes(c.key) || c.key === "stated_total")) return null;
+  const sum = totalInsuredValue(facts).total; return Math.abs(stated - sum) > 1 ? { stated, sum, fact } : null;
+}
+
 export function lossSummary(losses: Loss[], premiums: Premium[]) {
   const incurred = losses.reduce((s, l) => s + l.incurred, 0);
   const premium = premiums.reduce((s, p) => s + p.amount, 0);
@@ -125,7 +137,7 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
 
   const tiv = totalInsuredValue(facts);
   const unsummed = locs.reduce((n, l) => n + waits(["building_value", "contents_value", "bi_value"], l).length, 0);
-  if (tiv.used.length) add("G-02", tiv.total > L.underwriterTiv ? "refer" : unsummed ? "unmatched" : "pass", `Total insured value is ${money(tiv.total)}${unsummed ? `, without ${unsummed === 1 ? "one amount that has" : `${unsummed} amounts that have`} to be checked first` : ""}. The underwriter limit is ${money(L.underwriterTiv)}.`, tiv.used);
+  if (tiv.used.length) add("G-02", tiv.total > L.underwriterTiv ? "refer" : unsummed ? "unmatched" : "pass", `Total insured value is ${money(tiv.total)}${unsummed ? `, without ${unsummed === 1 ? "one amount that has" : `${unsummed} amounts that have`} to be checked first` : ""}. The underwriter limit is ${money(L.underwriterTiv)}.${tiv.total > L.seniorTiv ? ` It is also above the senior underwriter limit of ${money(L.seniorTiv)}, so only the Chief Underwriting Officer can quote it.` : ""}`, tiv.used);
 
   const occupancy = bestFact(facts, "occupancy");
   const needsSprinklers = /storage|warehouse|manufactur|process|print|wood|machine|plant|brew|bottl/i.test(occupancy?.value ?? "");
@@ -187,10 +199,12 @@ export function applyGuidelines(input: { facts: Fact[]; losses: Loss[]; premiums
   // What a person settled is said as it was: the documents disagreed, and someone chose.
   const settled = conflictsIn(facts.filter((f) => !f.enteredBy)).flatMap((c) => { const by = facts.find((f) => f.enteredBy && f.key === c.key && f.location === c.location); return by ? [{ ...c, by }] : []; });
   const told = settled.map((c) => `The documents disagreed about ${FACTS[c.key].label.toLowerCase()}${c.location ? at(c.location) : ""}. ${c.by.enteredBy!.name} settled it as ${c.by.value}.`).join(" ");
+  const gap = totalGap(facts);
+  if (gap) add("G-12", "conflict", `The total insured value ${gap.fact.enteredBy ? "entered by hand" : `in ${gap.fact.doc}`} is ${money(gap.stated)}. The values add up to ${money(gap.sum)}, which is ${money(Math.abs(gap.stated - gap.sum))} ${gap.sum > gap.stated ? "more" : "less"}.`, [gap.fact, ...tiv.used]);
   if (conflicts.length) add("G-12", "conflict", `${conflicts.map((c) => `${FACTS[c.key].label}${c.location ? at(c.location) : ""}: ${c.facts.map((f) => `${f.doc} says ${f.value}`).join(", ")}.${answeredBy(c, input.replied) ? ` The reply says ${c.facts.find((f) => input.replied!.includes(f.doc))!.value}. A person still has to settle it.` : ""}`).join(" ")}${told ? ` ${told}` : ""}`, conflicts.flatMap((c) => c.facts));
   if (conflicts.length) return conflicts.every((c) => answeredBy(c, input.replied)) ? [...checks.slice(0, -1), { ...checks.at(-1)!, answered: true }] : checks;
   if (settled.length) add("G-12", "pass", `${told} They agree on every other fact that can be compared.`, settled.flatMap((c) => c.facts));
-  else add("G-12", "pass", "The documents agree with each other on every fact that can be compared.");
+  else if (!gap) add("G-12", "pass", "The documents agree with each other on every fact that can be compared.");
   return checks;
 }
 

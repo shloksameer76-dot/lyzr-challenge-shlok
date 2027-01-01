@@ -5,9 +5,10 @@
  */
 import { randomUUID } from "node:crypto";
 import { q, tx } from "../db";
-import { EMPTY_RESULT, isClosed, type AgentName, type RunResult, type StageInfo } from "../domain";
+import { ACTION_LABEL, EMPTY_RESULT, isClosed, type AgentName, type RunResult, type StageInfo } from "../domain";
 import { GUIDELINE_VERSION, LEGAL, applyGuidelines, bestFact, unmatchedFacts } from "../guidelines";
 import { verifyAmount } from "../documents";
+import { withTotals } from "../totals";
 import { plainResult } from "../words";
 import { keepEarlier } from "./keep";
 import { letter } from "./letter";
@@ -190,6 +191,13 @@ export async function savedFor(submissionId: string) {
   if (last && [...last.result.facts, ...last.result.losses, ...last.result.premiums].some((x) => x.enteredBy)) return;
   return findSaved(await getDocs(submissionId));
 }
+/** What an agent said about our authority limit, in a read from before the limit changed, is left out. Nothing is put in its place: the guide, applied again, says what holds now. */
+export function withoutOldLimit(r: RunResult): RunResult {
+  const old = (t: string) => /\b(authority|limit)\b/i.test(t) && /insured value|\bTIV\b|\bvalues\b|authority/i.test(t), keep = (t: string) => t.split(/(?<=[.!?])\s+(?=[A-Z])/).filter((x) => !old(x)).join(" ");
+  const rec = r.recommendation;
+  return { ...r, findings: r.findings.filter((f) => !old(`${f.title} ${f.detail}`)), risk: { summary: keep(r.risk.summary), factors: r.risk.factors.filter((f) => !old(`${f.title} ${f.detail}`)) },
+    recommendation: rec && { ...rec, headline: keep(rec.headline) || `${ACTION_LABEL[rec.action]}.`, summary: keep(rec.summary), reasons: rec.reasons.filter((x) => !old(x.text)), counterpoints: rec.counterpoints.filter((x) => !old(x.text)) } };
+}
 /** Uses a saved run in place of a live one. The appetite guide is applied again today, and the record says what was used. */
 export async function applySaved(submissionId: string, by: Actor, inPlace = false) {
   const saved = await savedFor(submissionId);
@@ -199,8 +207,9 @@ export async function applySaved(submissionId: string, by: Actor, inPlace = fals
   const before = (await getRun(submissionId))?.result.facts ?? [], docs = await getDocs(submissionId);
   // What the read found is checked against the documents again, so that a saved run gains from every improvement to the checks.
   const again = <T extends { doc: string; line: number; quote: string }>(x: T, amount: number) => ({ ...x, ...verifyAmount(docs, x, amount) });
-  const { checks: _, ...rest } = { ...saved.result, facts: keepEarlier(saved.result.facts, before, docs), losses: saved.result.losses.map((l) => again(l, l.incurred)), premiums: saved.result.premiums.map((p) => again(p, p.amount)), replied: repliedIn(docs) }, checks = applyGuidelines({ ...rest, today: new Date() });
+  const old = saved.result.guidelineVersion !== GUIDELINE_VERSION, { checks: _, ...rest } = { ...(old ? withoutOldLimit(saved.result) : saved.result), facts: withTotals(keepEarlier(saved.result.facts, before, docs), docs), losses: saved.result.losses.map((l) => again(l, l.incurred)), premiums: saved.result.premiums.map((p) => again(p, p.amount)), replied: repliedIn(docs) }, checks = applyGuidelines({ ...rest, today: new Date() });
   const result: RunResult = { ...rest, checks, guidelineVersion: GUIDELINE_VERSION, saved: { readAt: saved.readAt }, recommendation: rest.recommendation && holdToRules(rest.recommendation, checks, rest.findings, rest.facts, rest) };
+  if (old && result.recommendation?.adjusted) result.recommendation.adjusted.older = true;
   Object.assign(result, plainResult(result, docs, to?.contact.split(" ")[0] ?? "", rest.facts));
   if (result.recommendation && to) result.recommendation = { ...result.recommendation, broker_email: letter(result.recommendation, (await getSubmission(submissionId))?.insured ?? "", to.contact) };
   await tx(async (t) => {

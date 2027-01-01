@@ -10,7 +10,7 @@ import { isSheet, sheetTables } from "./schedule";
 const HEAD: Record<FactKey, RegExp> = {
   insured_name: /applicant|insured$|insured name|legal name|business name/, business_description: /description|nature of business|what .* do/, occupancy: /occupancy|used? (for|of)/, effective_date: /effective|inception|start/, coverage_requested: /cover(age)?s?\b/,
   prior_cancellation: /cancel|non ?renew/, competing_insurers: /other (insurer|market)/, ammonia_lb: /ammonia/, insulated_panels: /panel/, dust_collection: /dust/, spray_booth: /booth|spray/, loss_run_valued: /valued|valuation|as of/,
-  address: /address/, construction: /^(type of )?construction( type| class)?$/, year_built: /built|construction (year|date)|year of construction/, area_sqft: /area|sq(uare)? ?f/, roof_year: /roof/, sprinklers: /sprinkler/, flood_zone: /flood/,
+  stated_total: /^total (insured|sum insured|values?)|^tiv\b/, address: /address/, construction: /^(type of )?construction( type| class)?$/, year_built: /built|construction (year|date)|year of construction/, area_sqft: /area|sq(uare)? ?f/, roof_year: /roof/, sprinklers: /sprinkler/, flood_zone: /flood/,
   building_value: /buildings? .*(value|limit|amount)|value of .*building|^buildings?$/, contents_value: /contents|stock|equipment/, bi_value: /income|interruption|^bi\b/,
 };
 const flat = (s: string) => s.toLowerCase().replace(/(\d),(?=\d{3}(?!\d))/g, "$1").replace(/['\u2019]/g, "").replace(/[^a-z0-9.]+/g, " ").replace(/\.(?!\d)/g, "").trim();

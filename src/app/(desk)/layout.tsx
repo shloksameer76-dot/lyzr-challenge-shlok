@@ -10,7 +10,7 @@ import { nextStep } from "@/lib/view";
 import { policySystemData } from "@/standins/policy-system";
 
 export const dynamic = "force-dynamic";
-/** The strip on top belongs to the demo: it lets one person see the work of all four. */
+/** The strip on top belongs to the demo: it lets one person see the work of all five. */
 export default async function Layout({ children }: { children: React.ReactNode }) {
   const user = await requireUser(), { subs, rows } = await getDesk(), work = agentWork(subs);
   const next = nextStep(user, rows);

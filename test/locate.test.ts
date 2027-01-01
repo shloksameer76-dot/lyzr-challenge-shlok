@@ -27,7 +27,7 @@ for (const [name, how] of Object.entries(WAYS)) test(`right values that point to
   const read = intake.checkIntake(spoil(how), docs), all = [...read.facts, ...read.losses, ...read.premiums];
   assert.deepEqual(all.filter((x) => !x.verified).map(where), []);
   assert.deepEqual(sorted(read.facts), sorted(good.facts)); assert.deepEqual(sorted(read.losses), sorted(good.losses)); assert.deepEqual(sorted(read.premiums), sorted(good.premiums));
-  const checks = guide.applyGuidelines({ ...read, today }); assert.deepEqual(checks.filter((c) => c.result !== "pass").map((c) => `${c.id} ${c.result}`), ["G-01 missing", "G-03 refer", "G-12 conflict"]);
+  const checks = guide.applyGuidelines({ ...read, today }); assert.deepEqual(checks.filter((c) => c.result !== "pass").map((c) => `${c.id} ${c.result}`), ["G-01 missing", "G-02 refer", "G-03 refer", "G-12 conflict"]);
 });
 test("slightly changed quotes are matched, and the words on the page are kept", () => {
   const change = (c: Claim) => ({ quote: /^\d{5,}$/.test(c.quote) ? `$${Number(c.quote).toLocaleString("en-US")}` : c.key === "sprinklers" && c.doc === "D1" ? c.quote.replace("at Covington", "in Covington") : /: /.test(c.quote) ? c.quote.replace(": ", " - ") : `${c.quote} .` });

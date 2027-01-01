@@ -10,7 +10,7 @@ import { workingDays } from "./priority";
 import { isLive, policyMessage, type ListRow } from "./submissions";
 import { gapsOf, type Row } from "./view";
 
-const [MAYA, ROB, INGRID] = USERS, NOBODY: Me = { id: "", name: "", role: "compliance" };
+const [MAYA, ROB, HELEN, INGRID] = USERS, NOBODY: Me = { id: "", name: "", role: "compliance" };
 export type Ev = { id: string; at: string; actor: string; type: string; p: any };
 export type Decided = Row & { decided: NonNullable<Row["decided"]> };
 export type Counted<T = object> = { r: Row; n: number } & T;
@@ -41,12 +41,12 @@ export function figures(subs: ListRow[], rows: Row[], events: Ev[], now = new Da
 
   /* People and the agents */
   const against = week.filter((r) => r.decided.differs), matched = week.filter((r) => !r.decided.differs);
-  const deciders = [ROB, INGRID].map((u) => ({ user: u, rows: week.filter((r) => r.decided.by === u.name) })).filter((x) => x.rows.length);
+  const deciders = [ROB, HELEN, INGRID].map((u) => ({ user: u, rows: week.filter((r) => r.decided.by === u.name) })).filter((x) => x.rows.length);
 
   /* Where the insured value ended up, or is now */
   const outcomes = [
     { key: "quoted", label: "Quoted", rows: decided.filter((r) => r.decided.act === "quote") as Row[] }, { key: "declined", label: "Declined", rows: decided.filter((r) => r.decided.act === "decline") as Row[] },
-    { key: "referred", label: `Referred to ${INGRID.name}`, rows: held(INGRID.id) }, { key: "rob", label: `With ${ROB.name}`, rows: held(ROB.id) }, { key: "broker", label: "With brokers", rows: held("broker") }, { key: "maya", label: "Being prepared", rows: held(MAYA.id) },
+    { key: "referred", label: `Referred to ${INGRID.name}`, rows: held(INGRID.id) }, { key: "senior", label: `Referred to ${HELEN.name}`, rows: held(HELEN.id) }, { key: "rob", label: `With ${ROB.name}`, rows: held(ROB.id) }, { key: "broker", label: "With brokers", rows: held("broker") }, { key: "maya", label: "Being prepared", rows: held(MAYA.id) },
   ].map((o) => ({ ...o, value: total(o.rows) }));
 
   /* Every decline and referral, with the person's own reason and the rules behind it */

@@ -7,8 +7,9 @@ import { Av } from "./bits";
 /** What each person does, in the order a submission reaches them. */
 const WORK: Record<Role, [string, string]> = {
   assistant: ["Prepare", "Check what the agents read. Email the broker for anything missing."],
-  underwriter: ["Decide", "Read the prepared submission. Then quote it, decline it or refer it to Ingrid."],
-  senior: ["Decide referrals", "Take the submissions Rob can’t quote alone, such as those over $20m."],
+  underwriter: ["Decide", "Read the prepared submission. Then quote it, decline it or refer it to Helen."],
+  senior: ["Decide referrals", "Take the submissions Rob can’t quote alone, such as those over $10m."],
+  chief: ["Decide the largest", "Take anything over $50m, and what Helen passes on."],
   compliance: ["Review", "See who decided, why, and what the agents suggested."],
 };
 /** One click and you are at work. A password is asked for only when the deployment sets one. */

@@ -41,7 +41,7 @@ const SAMPLES: Record<string, Sample> = {
     rec: { refer: {
       headline: "Refer. TIV, ammonia and panels are all over authority.",
       summary: "Orrin runs two refrigerated warehouses in Toledo. The file is complete and the claims are light, but three separate rules put this above an underwriter's authority.",
-      reasons: [["Insured value is $21.6m against a limit of $20m.", "G-02"], ["The ammonia charge is 14,000 lb. The guide asks for an engineering review above 10,000.", "ammonia_lb@0", "G-08"], ["The freezer rooms are built from polystyrene core panels.", "insulated_panels@0", "G-09"]],
+      reasons: [["Insured value is $21.6m against a limit of $10m.", "G-02"], ["The ammonia charge is 14,000 lb. The guide asks for an engineering review above 10,000.", "ammonia_lb@0", "G-08"], ["The freezer rooms are built from polystyrene core panels.", "insulated_panels@0", "G-09"]],
       against: [["Both buildings are fully sprinklered.", "sprinklers@1", "sprinklers@2"], ["Claims are well inside the guide.", "G-06"]],
       conditions: ["An engineering survey of the ammonia plant within 60 days.", "The planned leak detection upgrade is completed."] } },
   },

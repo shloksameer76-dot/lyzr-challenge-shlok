@@ -5,7 +5,7 @@ import { startFake } from "./fake-gemini";
 
 process.env.PGLITE_DIR = "memory"; process.env.GEMINI_API_KEY = "test"; process.env.SAVED_RUNS_DIR = "/tmp/caseready-no-saved-runs"; process.env.GEMINI_RPM = "10000"; process.env.GEMINI_RPD = "10000";
 let fake: Awaited<ReturnType<typeof startFake>>, subs: typeof import("../src/lib/submissions"), pipe: typeof import("../src/lib/agents/orchestrator"), db: typeof import("../src/lib/db"), gem: typeof import("../src/lib/gemini"), guide: typeof import("../src/lib/guidelines");
-const [maya, rob, ingrid, sam] = USERS;
+const [maya, rob, helen, ingrid, sam] = USERS;
 const actor = { name: "Test", role: "test" };
 const id = async (name: string) => (await subs.listSubmissions()).find((s) => s.insured.startsWith(name))!.id;
 const read = async (name: string) => { const x = await id(name); await pipe.runPipeline(x, actor, true); return { id: x, r: (await subs.getRun(x))!.result as RunResult }; };
@@ -101,8 +101,8 @@ test("Delmar: ask, reply, settle, refer, decide, with a full record", async () =
   await assert.rejects(subs.decide(x, rob, "quote", "I would like to quote this one.", run.version), /Above your authority/);
   await assert.rejects(subs.decide(x, rob, "refer", "Akron is only partly protected.", run.version - 1), /New information/);
   await subs.decide(x, rob, "refer", "Akron is only partly protected until February.", run.version);
-  await assert.rejects(subs.decide(x, rob, "decline", "Changed my mind about this.", run.version), /Chief Underwriting Officer/);
-  await subs.decide(x, ingrid, "quote", "Sprinkler work is ordered. Quote with completion as a condition.", run.version);
+  await assert.rejects(subs.decide(x, rob, "decline", "Changed my mind about this.", run.version), /senior underwriter/);
+  await subs.decide(x, helen, "quote", "Sprinkler work is ordered. Quote with completion as a condition.", run.version);
   await assert.rejects(subs.setFact(x, maya, "area_sqft", 1, "5", "after the fact"), /has been decided/);
   await assert.rejects(pipe.runPipeline(x, actor, true), /has been decided/);
   const rec = await subs.getRecord(x), last = JSON.parse(rec.events.at(-1)!.payload);

@@ -5,7 +5,7 @@ import path from "node:path";
 import { q, tx, type Q } from "./db";
 import { ACTION_LABEL, FACTS, MAY_DECIDE, MAY_PREPARE, USERS, isClosed, type Action, type Decision, type Doc, type Fact, type FactKey, type RunResult, type Status, type User } from "./domain";
 import { ACCEPTED, MAX_FILE_BYTES, cleanNorm, readLines, sha256 } from "./documents";
-import { GUIDELINE_VERSION, allowedActions, applyGuidelines, bestFact, factsFor, lossSummary, totalInsuredValue, unmatchedFacts } from "./guidelines";
+import { GUIDELINE_VERSION, LIMITS, refersTo, valueInDoubt, allowedActions, applyGuidelines, bestFact, factsFor, lossSummary, totalInsuredValue, unmatchedFacts } from "./guidelines";
 import { sampleMode } from "./gemini";
 import { findSaved, lastRead } from "./saved-runs";
 import { placeName } from "./schedule";
@@ -131,7 +131,7 @@ export const sampleFiles = (slug: string, files: string[], sub = "") => files.ma
  * Moves some samples along once they have been read, so that every desk has work on it from the start.
  * It goes through the same functions as a person would, and the record says it was set up with the samples.
  */
-const STAGED: Record<string, "underwriter" | "senior"> = { "tolland-furniture": "underwriter", "lakefront-self-storage": "underwriter", "benning-hotels": "underwriter", "orrin-cold-storage": "senior" };
+const STAGED: Record<string, "underwriter" | "senior" | "chief"> = { "tolland-furniture": "underwriter", "lakefront-self-storage": "underwriter", "benning-hotels": "senior", "orrin-cold-storage": "chief" };
 export async function stageSample(id: string) {
   const s = await getSubmission(id), to = s?.sample ? STAGED[s.sample] : undefined;
   if (!s || !to || s.status !== "review") return;
@@ -139,7 +139,9 @@ export async function stageSample(id: string) {
   await tx((t) => append(t, id, SYSTEM, "sample_setup", "Moved along as part of setting up the sample desk"));
   await passToUnderwriter(id, by("u1"));
   const run = await getRun(id);
-  if (to === "senior" && run) await decide(id, by("u2"), "refer", "Good operator and light claims, but the values are over my limit and I want your view on the ammonia and the panels.", run.version);
+  if (to === "underwriter" || !run) return;
+  await decide(id, by("u2"), "refer", to === "chief" ? "Good operator and light claims, but the values are over my limit, and so are the ammonia and the panels." : "The values are over my limit, and the claims are high for the premium. Most of them are falls, so I want your view.", run.version);
+  if (to === "chief") await decide(id, by("u5"), "refer", "The values are within my limit. One ammonia plant serves both buildings and the panels burn, so I want your view before we offer terms.", run.version);
 }
 
 /**
@@ -182,7 +184,7 @@ async function finishSample(id: string, on: ReturnType<typeof storyDates>) {
 const EARLIER: [insured: string, kind: string, broker: string, contact: string, decision: Decision, recommended: Decision, value: number, firstAnswer: number, daysAgo: number, by: string, reason: string][] = [
   ["Harlan Bakery Supply", "Bakery wholesaler, Akron OH", "Carrow Partners", "Nadia Osei", "quote", "quote", 6_200_000, 0.8, 2, "u2", "Complete, with no claims in five years."],
   ["Wexley Tool and Die", "Toolmaker, Canton OH", "Halden Brokerage", "Priya Raman", "quote", "quote", 9_400_000, 1, 2, "u2", "Fully sprinklered and inside our appetite."],
-  ["Hollis Cabinet Works", "Cabinet maker, Lima OH", "Pike and Lowe", "Gareth Pike", "quote", "decline", 7_500_000, 1.6, 1, "u3", "The new spray booth passed inspection last week."],
+  ["Hollis Cabinet Works", "Cabinet maker, Lima OH", "Pike and Lowe", "Gareth Pike", "quote", "decline", 7_500_000, 1.6, 1, "u5", "The new spray booth passed inspection last week."],
   ["Coastline Fireworks", "Fireworks store, Erie PA", "Orchard Risk", "Tom Aldous", "decline", "decline", 2_100_000, 0.3, 1, "u2", "Our guide does not cover fireworks."],
   ["Norwood Dental Group", "Four clinics, Columbus OH", "Carrow Partners", "Nadia Osei", "quote", "quote", 4_400_000, 0.8, 0.05, "u2", "Low risk, with one small claim."],
 ];
@@ -423,7 +425,7 @@ export async function remind(id: string, user: User) {
   await tx(async (t) => {
     const { s } = await lock(t, id);
     open(s);
-    const to = USERS.find((u) => u.role === (s.status === "referred" ? "senior" : s.status === "underwriter" ? "underwriter" : "assistant"))!;
+    const to = USERS.find((u) => u.role === (s.status === "escalated" ? "chief" : s.status === "referred" ? "senior" : s.status === "underwriter" ? "underwriter" : "assistant"))!;
     if (s.status === "broker" || to.id === user.id) throw new UserError("There is nobody to remind about this one.");
     await append(t, id, asActor(user), "reminded", `Reminded ${to.name}`, { to: to.name });
   });
@@ -517,8 +519,8 @@ export async function addSampleReply(id: string, user: User) {
   await addReply(id, user, m.reply.body, sampleFiles(m.slug, m.reply.files, "reply"));
 }
 
-/** When the agents suggest a referral and the file is with the Chief Underwriting Officer, the suggestion has been followed, whichever way they decide. */
-export const differs = (suggested: string, d: Decision, by: User) => suggested !== d && !(suggested === "refer" && by.role === "senior");
+/** When the agents suggest a referral and the file has been referred, the suggestion has been followed, whichever way they decide. */
+export const differs = (suggested: string, d: Decision, by: User) => suggested !== d && !(suggested === "refer" && (by.role === "senior" || by.role === "chief"));
 const plain = (x: string) => x.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\b(inc|llc|ltd|lp|co|company|corp)\b/g, "").replace(/\s+/g, " ").trim();
 /** Other open files for the same business from a different broker. */
 export const twinsOf = <T extends Pick<Submission, "id" | "insured" | "broker" | "status">>(s: Pick<Submission, "id" | "insured" | "broker">, all: T[]) => all.filter((o) => o.id !== s.id && !isClosed(o.status) && o.broker !== s.broker && plain(o.insured) === plain(s.insured));
@@ -526,9 +528,13 @@ export const twinsOf = <T extends Pick<Submission, "id" | "insured" | "broker" |
 /** Why this person cannot choose this decision right now. Undefined when they can. */
 export function whyNot(d: Decision, user: User, s: Pick<Submission, "status">, result: RunResult, twins = 0): string | undefined {
   if (!MAY_DECIDE[user.role].includes(d)) return d === "refer" ? "You have the highest authority." : "Your role cannot decide.";
-  if (s.status === "referred" && user.role !== "senior") return "This is with the Chief Underwriting Officer.";
-  if (d === "quote" && twins && user.role !== "senior") return "Another broker sent this business too. You can refer it.";
-  if (d === "quote" && user.role !== "senior" && !allowedActions(result.checks).includes("quote")) {
+  const above = user.role === "senior" || user.role === "chief";
+  if (s.status === "escalated" && user.role !== "chief") return "This is with the Chief Underwriting Officer.";
+  if (s.status === "referred" && !above) return "This is with the senior underwriter.";
+  if (d === "quote" && above && valueInDoubt(result.facts)) return "The insured value is not settled. Check it against the documents first.";
+  if (d === "quote" && user.role === "senior" && totalInsuredValue(result.facts).total > LIMITS.seniorTiv) return "The insured value is above your limit. You can refer it.";
+  if (d === "quote" && twins && !above) return "Another broker sent this business too. You can refer it.";
+  if (d === "quote" && !above && !allowedActions(result.checks).includes("quote")) {
     const loose = unmatchedFacts(result.facts).length, rest = result.checks.filter((c) => c.result !== "pass" && c.result !== "unmatched");
     if (loose && !rest.length) return `${loose === 1 ? "One value has" : `${loose} values have`} to be checked against the documents first.`;
     const over = result.checks.filter((c) => c.result !== "pass").map((c) => c.title.toLowerCase());
@@ -548,22 +554,22 @@ export async function decide(id: string, user: User, d: Decision, reason: string
     open(s);
     const run = settled(r);
     if (run.version !== version) throw new UserError("New information arrived while you were reading. Check it, then decide.");
-    if (s.status !== "underwriter" && s.status !== "referred") throw new UserError("An assistant still needs to check this file.");
+    if (s.status !== "underwriter" && s.status !== "referred" && s.status !== "escalated") throw new UserError("An assistant still needs to check this file.");
     const blocked = whyNot(d, user, s, run.result, twinsOf(s, await t<Submission>("select * from submissions where id <> $1 and desk = $2", [id, s.desk])).length);
     if (blocked) throw new UserError(blocked);
     const rec = run.result.recommendation!;
-    const status: Status = d === "quote" ? "quoted" : d === "decline" ? "declined" : "referred";
+    const to = refersTo(user.role, totalInsuredValue(run.result.facts).total), status: Status = d === "quote" ? "quoted" : d === "decline" ? "declined" : to.role === "chief" ? "escalated" : "referred";
     await t("update submissions set status = $2, first_response_at = case when $3 then coalesce(first_response_at, now()) else first_response_at end where id = $1", [id, status, d !== "refer"]);
     const docs = await t<{ ref: string; filename: string; sha256: string }>("select ref, filename, sha256 from documents where submission_id = $1 and aside is null order by added_at, ref", [id]);
     // The decision carries a full copy of what the person had in front of them.
-    await append(t, id, asActor(user), "decided", `${{ quote: "Approved to quote", decline: "Declined", refer: "Referred to the Chief Underwriting Officer" }[d]}`, {
+    await append(t, id, asActor(user), "decided", `${{ quote: "Approved to quote", decline: "Declined", refer: `Referred to ${to.name}, ${to.role === "chief" ? "Chief Underwriting Officer" : "senior underwriter"}` }[d]}`, {
       decision: d, reason: why, recommended: rec.action, differs: differs(rec.action, d, user), value: totalInsuredValue(run.result.facts).total, suggestion: rec.headline, seen: { version: run.version, guidelineVersion: run.result.guidelineVersion, documents: docs, result: run.result },
     });
   });
 }
 
 /** Puts a decided file back on the desk of the person who decided it, or of the Chief Underwriting Officer. Nothing already on the record changes. */
-export const mayReopen = (user: User, decidedBy: string | undefined) => user.role === "senior" || (user.role === "underwriter" && decidedBy === user.name);
+export const mayReopen = (user: User, decidedBy: string | undefined) => user.role === "chief" || ((user.role === "underwriter" || user.role === "senior") && decidedBy === user.name);
 export async function reopen(id: string, user: User, reason: string) {
   const why = reason.trim();
   if (why.length < 15 || why.length > 2000) throw new UserError("Give your reason in a sentence. It goes on the record.");
@@ -572,7 +578,7 @@ export async function reopen(id: string, user: User, reason: string) {
     if (!isClosed(s.status)) throw new UserError("This file is already open.");
     const [last] = await t<{ actor: string }>("select actor from events where submission_id = $1 and type = 'decided' order by idx desc limit 1", [id]);
     if (!mayReopen(user, last?.actor)) throw new UserError("Only the person who decided, or the Chief Underwriting Officer, can reopen this.");
-    await t("update submissions set status = $2 where id = $1", [id, user.role === "senior" ? "referred" : "underwriter"]);
+    await t("update submissions set status = $2 where id = $1", [id, user.role === "chief" ? "escalated" : user.role === "senior" ? "referred" : "underwriter"]);
     await append(t, id, asActor(user), "reopened", "Reopened the file", { reason: why, was: s.status });
   });
 }

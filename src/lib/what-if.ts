@@ -7,7 +7,7 @@ import type { Row } from "./view";
 type Key = keyof typeof LIMITS;
 /** The limits that can be tried. scale turns what a person types into what the guide stores. */
 export const TRIES: { key: Key; rule: string; label: string; unit: string; scale: number; min: number; max: number; idea: number }[] = [
-  { key: "underwriterTiv", rule: "G-02", label: "Underwriter authority", unit: "$ million", scale: 1e6, min: 1, max: 100, idea: 25 },
+  { key: "underwriterTiv", rule: "G-02", label: "Underwriter authority", unit: "$ million", scale: 1e6, min: 1, max: 100, idea: 15 },
   { key: "lossRatio", rule: "G-06", label: "Loss ratio", unit: "% of premium", scale: 0.01, min: 1, max: 200, idea: 70 },
   { key: "sprinklerArea", rule: "G-03", label: "Full sprinklers needed above", unit: "sq ft", scale: 1, min: 1000, max: 500_000, idea: 35_000 },
   { key: "roofAge", rule: "G-04", label: "Roof age", unit: "years", scale: 1, min: 1, max: 60, idea: 15 },

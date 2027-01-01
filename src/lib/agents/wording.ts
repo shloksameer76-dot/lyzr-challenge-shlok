@@ -25,9 +25,9 @@ export function wrongWording(text: string, tell: string): string | null {
 }
 const INSIDE = /\b(guide|guides|guideline|guidelines|limits?|thresholds?|appetite|authority|loss ratio|maximum|allowed|allowable|exceeds?|per ?cent)\b|%/i;
 /** The limits a broker should not see. Five years of claims is something we ask every broker for, so it is not one of them. */
-const SECRET = [LIMITS.underwriterTiv, LIMITS.sprinklerArea, LIMITS.ammoniaLb].map((n) => String(n));
+const SECRET = [LIMITS.underwriterTiv, LIMITS.seniorTiv, LIMITS.sprinklerArea, LIMITS.ammoniaLb].map((n) => String(n));
 /** True when a note gives away a limit from the guide. A figure from the broker's own documents may stand, even if it is the same number. */
-export const givesAway = (text: string, own: string[] = []) => INSIDE.test(text) || /\$ ?20 ?(m|million)\b/i.test(text) || figures(text).some((x) => SECRET.includes(x) && !own.some((t) => figures(t).includes(x)));
+export const givesAway = (text: string, own: string[] = []) => INSIDE.test(text) || /\$ ?(10|50) ?(m|million)\b/i.test(text) || figures(text).some((x) => SECRET.includes(x) && !own.some((t) => figures(t).includes(x)));
 /** One text for each item. Where the agent's wording does not hold up, code's own stands. */
 export async function wordBarriers(asks: string[], run: typeof runAgent = runAgent): Promise<{ texts: string[]; model: string | null }> {
   const list = asks.map((x, i) => `${i + 1}. ${x}`).join("\n");

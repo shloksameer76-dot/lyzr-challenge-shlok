@@ -29,10 +29,10 @@ test("who has waited longest is worked out by the desk, and a closed submission 
   const stuck = (await ask("Who has waited longest, and why?", [wrong])).a; assert.equal(stuck.unsure, true); assert.match(stuck.answer, /won’t guess/); assert.deepEqual(stuck.sources, []);
 });
 test("a suggested question is always answered, from the figures when Gemini has no good answer", async () => {
-  const { ideasFor, fromFigures } = await import("../src/lib/agents/from-figures"), F = await desk.getFigures(), all = [...ideasFor(F), "Which submissions are over the $20m limit?", ...F.decided.map((r) => `Why was ${r.insured} ${r.decided.act === "quote" ? "quoted" : "declined"}?`), ...F.open.map((r) => `What is ${r.insured} still missing?`)];
+  const { ideasFor, fromFigures } = await import("../src/lib/agents/from-figures"), F = await desk.getFigures(), all = [...ideasFor(F), "Which submissions are over the $10m limit?", ...F.decided.map((r) => `Why was ${r.insured} ${r.decided.act === "quote" ? "quoted" : "declined"}?`), ...F.open.map((r) => `What is ${r.insured} still missing?`)];
   assert.equal(ideasFor(F).length, 3);
   for (const x of all) { const a = fromFigures(x, F); assert.ok(a && a.answer.length > 20 && a.sources.length, x); assert.ok(!/undefined|\.\.|\bD\d\b/.test(a.answer), a.answer); }
-  assert.match(fromFigures("Who has waited longest, and why?", F)!.answer, /^Delmar Print Works has waited longest: /); assert.match(fromFigures("Which submissions are over the $20m limit?", F)!.answer, /^1 open submission is over the \$20m limit: Orrin/);
+  assert.match(fromFigures("Who has waited longest, and why?", F)!.answer, /^Delmar Print Works has waited longest: /); assert.match(fromFigures("Which submissions are over the $10m limit?", F)!.answer, /^5 open submissions are over the \$10m limit: .*Orrin/);
   assert.equal(fromFigures("Why was the roof replaced?", F), undefined); assert.equal(fromFigures("How many are open?", F), undefined);
   fake.ask = () => say("Wexley Tool and Die has waited longest.", ["TF-2042"]);
   const bad = await ai.answerTo("Who has waited longest, and why?", { user: maya }); assert.equal(bad.model, "figures"); assert.match(bad.instead!, /didn’t match/); assert.match(bad.answer, /^Delmar/);

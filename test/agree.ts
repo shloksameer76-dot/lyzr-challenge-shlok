@@ -7,7 +7,7 @@ export async function agree() {
   const desk = await import("../src/lib/desk"), filters = await import("../src/lib/filters"), fig = await import("../src/lib/figures");
   const { rows, subs: all } = await desk.getDesk(), F = await desk.getFigures(), list = (key: string, me = maya) => filters.listed(rows, key, me), ids = (x: { id: string }[]) => x.map((r) => r.id).sort();
   assert.deepEqual(ids(F.open), ids(list(""))); assert.deepEqual(ids(F.late), ids(list("over"))); assert.deepEqual(ids(F.decided), ids(list("decided"))); assert.deepEqual(ids(F.week), ids(list("week"))); assert.deepEqual(ids(F.against), ids(list("againstweek")));
-  for (const [key, who] of [["maya", "u1"], ["rob", "u2"], ["ingrid", "u3"], ["brokers", "broker"]]) assert.deepEqual(ids(F.held(who)), ids(list(key)));
+  for (const [key, who] of [["maya", "u1"], ["rob", "u2"], ["helen", "u5"], ["ingrid", "u3"], ["brokers", "broker"]]) assert.deepEqual(ids(F.held(who)), ids(list(key)));
   assert.equal(F.matched.length + F.against.length, F.week.length); assert.equal(F.deciders.reduce((n, d) => n + d.rows.length, 0), F.week.length);
   // Every submission is in one outcome, and the outcomes add up to everything insured.
   assert.deepEqual(ids(F.outcomes.flatMap((o) => o.rows)), ids(rows)); assert.equal(F.outcomes.reduce((n, o) => n + o.value, 0), fig.total(rows)); assert.equal(F.value, fig.total(list("")));

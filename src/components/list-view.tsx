@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { DONE, count, dollars, money, span, suggests } from "@/lib/format";
+import { DONE, count, dollars, monthDay, money, span, suggests } from "@/lib/format";
 import { listed, OPEN, SHUT, withUnderwriter as uw, type Me } from "@/lib/filters";
 import type { Row } from "@/lib/view";
 import { Av } from "./bits";
@@ -9,9 +9,9 @@ import { AddButton, Remind, say } from "./desk";
 import { Ai, Ic } from "./icons";
 
 const days = (n: number) => `${+n.toFixed(1)} ${+n.toFixed(1) === 1 ? "day" : "days"}`;
-const PEOPLE: [string, string][] = [["u1", "Maya Ellison"], ["u2", "Rob Castellan"], ["u3", "Ingrid Vale"]];
+const PEOPLE: [string, string][] = [["u1", "Maya Ellison"], ["u2", "Rob Castellan"], ["u5", "Helen Marsh"], ["u3", "Ingrid Vale"]];
 
-export function ListView({ rows, me, show, start = "", changed = [] }: { rows: Row[]; me: Me; show: string; start?: string; changed?: string[] }) {
+export function ListView({ rows, me, show, start = "", changed = [], limit }: { limit: string; rows: Row[]; me: Me; show: string; start?: string; changed?: string[] }) {
   const key = show, shut = SHUT[key], [title] = shut ?? OPEN[key] ?? OPEN[""];
   const [q, setQ] = useState(start), [status, setStatus] = useState(""), [person, setPerson] = useState(""), [over, setOver] = useState(false), [sel, setSel] = useState<Set<string>>(new Set());
   const who = (r: Row) => (shut ? PEOPLE.find((p) => p[1] === r.decided!.by)?.[0] : r.holder);
@@ -26,7 +26,7 @@ export function ListView({ rows, me, show, start = "", changed = [] }: { rows: R
     try { await navigator.clipboard.writeText(text); say(`Copied ${count(use.length, "row")}. Paste them into a spreadsheet.`); } catch { say("Your browser didn’t allow copying."); }
   };
   const pick = (id: string, t: string, cur: string, set: (v: string) => void, all: string, os: [string, string][]) => <label className={`ch ${cur ? "on" : ""}`}>{t}<select id={id} value={cur} onChange={(e) => set(e.target.value)}><option value="">{all}</option>{os.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>{cur && <button type="button" aria-label={`Clear ${t}`} onClick={(e) => { e.preventDefault(); set(""); }}><Ic n="x" s={13} /></button>}</label>;
-  const name = (r: Row, i: number) => <><td><input type="checkbox" aria-label={`Select ${r.insured}`} checked={sel.has(r.id)} onChange={() => mark(r.id)} /></td><td><Link className="who" href={r.decided ? `/records/${r.id}` : `/submissions/${r.id}`}><Av name={r.insured} i={i} /><span className="ell"><b>{r.insured}</b><span className="mut sm">{r.kind}</span></span></Link></td></>;
+  const name = (r: Row, i: number) => <><td><input type="checkbox" aria-label={`Select ${r.insured}`} checked={sel.has(r.id)} onChange={() => mark(r.id)} /></td><td><Link className="who" href={r.decided ? `/records/${r.id}` : `/submissions/${r.id}`}><Av name={r.insured} i={i} /><span className="ell"><b>{r.insured}</b><span className="mut sm one" title={r.kind}>{r.kind}</span>{!shut && <span className="mut sm one" title={r.broker}>{r.starts ? `Starts ${monthDay(r.starts).replace(/^(\w{3})\w*/, "$1")}, ` : ""}{r.broker}</span>}</span></Link></td></>;
   const value = (r: Row) => <td className="rr num">{r.value ? dollars(r.value) : <span className="mut">Not read yet</span>}{r.limit && <span className="red sm">Over the limit</span>}</td>;
   const line = (r: Row) => {
     const i = rows.indexOf(r), mine = r.holder === me.id;
@@ -44,7 +44,7 @@ export function ListView({ rows, me, show, start = "", changed = [] }: { rows: R
       {shut ? <><span>Average time to decide<b>{took.length ? days(took.reduce((a, b) => a + b, 0) / took.length) : "None"}</b></span>{against && !key.startsWith("against") ? <Link href="/records?show=against">Went against the agents<b>{against}<Ic n="arrow-right" s={14} /></b></Link> : <span>Went against the agents<b>{against}</b></span>}</>
         : <>{over ? <button title="Show every wait" onClick={() => setOver(false)}>Waiting over a day<b>{late.length}<Ic n="x" s={14} /></b></button> : late.length && late.length < list.length ? <button title="Show only these" onClick={() => setOver(true)}>Waiting over a day<b>{late.length}<Ic n="arrow-right" s={14} /></b></button> : <span>Waiting over a day<b>{late.length}</b></span>}<span>Longest wait<b>{held.length ? span(Math.max(...held.map((r) => r.days))) : "None"}</b></span></>}</div>
     <div className="tool"><label className="sr"><Ic n="search" s={14} /><input id="q" placeholder="Search..." value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search submissions" /></label>{opts.length > 0 && pick("status", shut ? "Show" : "Status", status, setStatus, shut ? "All decisions" : "Any", opts.map((k) => [k, (shut ? SHUT : OPEN)[k][0]]))}{key !== "mine" && pick("person", "Person", person, setPerson, "Everyone", shut ? PEOPLE.slice(1) : PEOPLE)}</div>
-    <div className="w"><table><colgroup>{["k1", "k2", "k3", "", "k5", "k6", "k7"].map((c, i) => <col key={i} className={c} />)}</colgroup><thead><tr><th>{list.length > 0 && <input type="checkbox" aria-label="Select all" checked={picked === list.length} onChange={() => setSel(picked === list.length ? new Set() : new Set(list.map((r) => r.id)))} />}</th><th>Business</th><th>Status</th><th>{shut ? "Decided by, and why" : "Missing or suggested"}</th><th className="rr">Insured, $20m limit</th><th>{shut ? "Time to decide" : "Waiting"}</th><th>Next step</th></tr></thead>
+    <div className="w"><table><colgroup>{["k1", "k2", "k3", "", "k5", "k6", "k7"].map((c, i) => <col key={i} className={c} />)}</colgroup><thead><tr><th>{list.length > 0 && <input type="checkbox" aria-label="Select all" checked={picked === list.length} onChange={() => setSel(picked === list.length ? new Set() : new Set(list.map((r) => r.id)))} />}</th><th>Business</th><th>Status</th><th>{shut ? "Decided by, and why" : "Missing or suggested"}</th><th className="rr">Insured, {limit} limit</th><th>{shut ? "Time to decide" : "Waiting"}</th><th>Next step</th></tr></thead>
       <tbody>{groups.flatMap(([g, rs]) => [<tr className="g" key={g}><td /><td colSpan={6}>{g}{legend(rs)}</td></tr>, ...rs.map(line)])}
         {shut && list.length > 0 && <><tr className="g"><td /><td colSpan={6}>{title}{list.some((r) => r.decided!.earlier) && <span className="mut sm" style={{ float: "right", fontWeight: 400 }}>Includes short sample records from before</span>}</td></tr>{list.map((r) => { const d = r.decided!; return <tr key={r.id}>{name(r, rows.indexOf(r))}<td><span className={`tag pill ${d.act === "quote" ? "g" : "n"}`}><Ic n={d.act === "quote" ? "circle-check" : "circle-x"} s={13} />{DONE[d.act]} {d.on}</span></td><td className="ell">{d.by}{d.differs && <> <span className="tag a" style={{ height: 18 }}>Against the agents</span></>}<span className="mut sm">{d.reason}</span></td>{value(r)}<td>{days(d.took)}</td><td><Link className="btn" href={`/records/${r.id}`}>Open record</Link></td></tr>; })}</>}</tbody></table>
       {!list.length && <p className="mut" style={{ padding: "40px var(--gut)" }}>{q ? <>Nothing matches “{q}” here. <Link className="lk" href={`${shut ? "/submissions" : "/records"}?q=${encodeURIComponent(q)}`}>{shut ? "Look in open submissions" : "Look in decision records"}</Link></> : "Nothing here right now."}</p>}</div></main>;

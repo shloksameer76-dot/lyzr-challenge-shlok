@@ -16,11 +16,11 @@ const days = (n: number | null) => (n === null ? "none yet" : `${+n.toFixed(1)} 
 export const queue = (F: Figures) => F.open.filter((r) => r.holder !== "broker").sort((a, b) => b.days - a.days);
 
 export function deskFacts(F: Figures, me: { name: string; title: string }): string {
-  const line = (r: Row) => `${r.id} ${r.insured}. Broker: ${r.broker}, ${r.contact}. ${r.holder === "broker" ? "With the broker: we asked and wait for them" : `With ${r.holderName}. The broker has waited ${r.waited}${r.late ? ", over the 1 day target" : ""}`}. Insured value ${r.value ? `${dollars(r.value)} (${money(r.value)})${r.limit ? ", over the $20m limit" : ""}` : "not read yet"}. Cover starts ${starts(r, F.now)}. ${r.act ? `Agents suggest: ${suggests(r.act, r.first)}. ${r.why} ${r.line}` : "Not read by the agents yet."}`;
+  const line = (r: Row) => `${r.id} ${r.insured}. Broker: ${r.broker}, ${r.contact}. ${r.holder === "broker" ? "With the broker: we asked and wait for them" : `With ${r.holderName}. The broker has waited ${r.waited}${r.late ? ", over the 1 day target" : ""}`}. Insured value ${r.value ? `${dollars(r.value)} (${money(r.value)})${r.limit ? ", over the $10m limit" : ""}` : "not read yet"}. Cover starts ${starts(r, F.now)}. ${r.act ? `Agents suggest: ${suggests(r.act, r.first)}. ${r.why} ${r.line}` : "Not read by the agents yet."}`;
   const sum = (name: string, rows: Row[]) => `${name}: ${rows.length}, ${money(total(rows))} insured`;
   return `<desk>
 Worked out by CaseReady today, ${F.now.toISOString().slice(0, 10)}. Waiting is in working days. The person asking is ${me.name}, ${me.title}.
-${sum("Open submissions", F.open)}. ${sum("Waiting over a day", F.late)}. ${sum("With brokers", F.held("broker"))}. ${sum("Over the $20m limit and open", F.open.filter((r) => r.limit))}.
+${sum("Open submissions", F.open)}. ${sum("Waiting over a day", F.late)}. ${sum("With brokers", F.held("broker"))}. ${sum("Over the $10m limit and open", F.open.filter((r) => r.limit))}.
 ${F.outcomes.map((o) => sum(o.label, o.rows)).join(". ")}.
 Decided this week: ${F.week.length}. Went against the agents: ${F.against.length}. Average first response this week: ${days(F.average)}. Responses within 1 day: ${F.inTime.length} of ${F.answers.length}.
 Emails sent to brokers: ${F.asked.length}, answered ${F.replied.length}. Policy system: ${F.policy.sent.length} sent, ${F.policy.waiting.length} waiting to be sent.
@@ -30,7 +30,7 @@ ${queue(F).map((r, i) => `${i + 1}. ${line(r)}`).join("\n") || "none"}
 OPEN, with a broker:
 ${F.held("broker").map(line).join("\n") || "none"}
 CLOSED. These are decided, so nobody is waiting for us:
-${F.decided.map((r) => `${r.id} ${r.insured}. Broker: ${r.broker}. ${DONE[r.decided.act]} by ${r.decided.by} on ${r.decided.at.slice(0, 10)}: "${r.decided.reason}" The agents suggested ${suggests(r.decided.suggested)}${r.decided.differs ? ", so this went against them" : ""}. Insured value ${dollars(r.value)} (${money(r.value)})${r.limit ? ", over the $20m limit" : ""}.`).join("\n") || "none"}
+${F.decided.map((r) => `${r.id} ${r.insured}. Broker: ${r.broker}. ${DONE[r.decided.act]} by ${r.decided.by} on ${r.decided.at.slice(0, 10)}: "${r.decided.reason}" The agents suggested ${suggests(r.decided.suggested)}${r.decided.differs ? ", so this went against them" : ""}. Insured value ${dollars(r.value)} (${money(r.value)})${r.limit ? ", over the $10m limit" : ""}.`).join("\n") || "none"}
 </desk>`;
 }
 
