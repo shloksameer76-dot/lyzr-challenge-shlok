@@ -2,16 +2,16 @@
 /** What the agents did since this person last looked: the documents they read, what they caught in them, and what is now ready for this person. */
 import Link from "next/link";
 import { useState } from "react";
-import { Duo, Ic, type DuoName } from "./icons";
+import { Ic, type IconName } from "./icons";
 
 export type Did = { id: string; name: string; href: string; docs: number; caught: number; /** What it left for this person, if anything. */ end?: string; then?: string };
-export type Stage = { icon: DuoName; n: number; label: string; sub: string; href: string };
+export type Stage = { icon: IconName; n: number; label: string; sub: string; href: string };
 export type News = { who: string; text: string; href: string };
 const H = 236, A = 0, N = 31, C = 55, E = 80;
 const bend = (x0: number, y0: number, x1: number, y1: number) => { const m = (x0 + x1) / 2; return `C${m} ${y0} ${m} ${y1} ${x1} ${y1}`; };
 const spread = (n: number, pad = 6) => (i: number) => (n === 1 ? H / 2 : pad + (i * (H - pad * 2)) / (n - 1));
 
-const Head = ({ s }: { s: Stage }) => <Link href={s.href} className="dh"><Duo n={s.icon} s={26} /><b>{s.n}</b><span>{s.label}<small>{s.sub}</small></span></Link>;
+const Head = ({ s }: { s: Stage }) => <Link href={s.href} className="dh"><Ic n={s.icon} s={28} /><b>{s.n}</b><span>{s.label}<small>{s.sub}</small></span></Link>;
 const note = (d: Did) => `${d.name}: ${d.docs} ${d.docs === 1 ? "document" : "documents"} read, ${d.caught ? `${d.caught} ${d.caught === 1 ? "thing" : "things"} caught` : "nothing caught"}${d.then ? `. ${d.then}` : ""}`;
 
 /** One line for every document, drawn through its submission to each thing caught in it, and on to what is ready. */
