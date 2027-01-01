@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { WaitBar } from "@/components/bits";
+import { Share, Squares, WaitBar, type Tone } from "@/components/bits";
 import { AgreeChart, WaitChart } from "@/components/chart";
 import { DropBar, Remind } from "@/components/desk";
 import { Ai, Ic } from "@/components/icons";
@@ -15,7 +15,7 @@ import { getRecord } from "@/lib/submissions";
 import { DONE, cap, count, list, money, worth, monthDay, needs, nextStep, suggests, word, type Row } from "@/lib/view";
 
 export const metadata = { title: "Home" };
-type Card = [label: string, title: string, text: string, href: string];
+type Card = [label: string, title: string, text: string, href: string, groups?: number[], tone?: Tone];
 type Line = [name: string, value: string, href: string, hot?: boolean];
 type Ev = { id: string; insured: string; at: string; actor: string; type: string; decision: string | null; reason: string | null };
 const href = (r: Row) => `/submissions/${r.id}`, short = (r: Row) => r.insured.split(" ")[0];
@@ -35,21 +35,21 @@ export default async function Home() {
   /* What changed, from the record, and what the agents did, from their runs. */
   const people = change(user, news, find);
   // Counted from the stored results: gaps and disagreements in the documents, and the points the agents raised.
-  const caughtCard = (set: Row[], go: string): Card | null => { const c = F.points(set), all = c.reduce((a, x) => a + x.n, 0); return c.length ? ["Caught", `${count(all, "thing")} to look at`, c.length === 1 ? `In ${c[0].r.insured}` : `In ${count(c.length, "submission")}, most in ${short(c[0].r)}`, c.length === 1 ? href(c[0].r) : go] : null; };
-  const readCard: Card | null = work.done.length ? ["Read", count(work.done.length, "submission"), `${count(work.documents, "document")}${work.average ? `, about ${time(work.average)} each` : ". Prepared, not a live read"}`, "/submissions"] : null;
+  const caughtCard = (set: Row[], go: string): Card | null => { const c = F.points(set), all = c.reduce((a, x) => a + x.n, 0); return c.length ? ["Caught", `${count(all, "thing")} to look at`, c.length === 1 ? `In ${c[0].r.insured}` : `In ${count(c.length, "submission")}, most in ${short(c[0].r)}`, c.length === 1 ? href(c[0].r) : go, c.map((x) => x.n), "or"] : null; };
+  const readCard: Card | null = work.done.length ? ["Read", count(work.done.length, "submission"), `${count(work.documents, "document")}${work.average ? `, about ${time(work.average)} each` : ". Prepared, not a live read"}`, "/submissions", work.done.map((s) => s.docs).filter((d) => d > 0), "foam"] : null;
   const mails = open.filter((r) => r.asks);
-  const mailCard: Card = ["Ready to approve", mails.length ? `${count(mails.length, "email")} to brokers` : "No emails", mails.length ? "Nothing is sent until you approve it" : "You have checked them all", "/submissions?show=emails"];
+  const mailCard: Card = ["Ready to approve", mails.length ? `${count(mails.length, "email")} to brokers` : "No emails", mails.length ? "Nothing is sent until you approve it" : "You have checked them all", "/submissions?show=emails", mails.map(() => 1)];
   const may = open.filter((r) => r.holder !== HELEN.id && r.holder !== INGRID.id && r.holder !== "broker" && r.act === "refer").map((r): Card => ["May reach you next", r.insured, r.why.replace(/\.$/, ""), href(r)]);
   const cards = ({
     assistant: [...people.slice(0, 1), caughtCard(mine, "/submissions?show=missing"), mailCard, readCard], underwriter: [...people.slice(0, 2), caughtCard(mine, "/submissions?show=mine"), readCard], senior: [...people.slice(0, 2), ...may, readCard], chief: [...people.slice(0, 2), caughtCard(open, "/submissions?show=missing"), readCard],
-    compliance: [readCard && [...readCard.slice(0, 2), "Every value links to its source", readCard[3]] as Card, ["Suggested", count(open.filter((r) => withUnderwriter(r)).length, "next step"), "An underwriter decides each one", "/submissions?show=uw"], F.asked.length ? ["Sent by a person", count(F.asked.length, "email"), F.asked.length === 1 ? `To ${F.asked[0].r.contact}, about ${F.asked[0].r.insured}` : "Each approved before it was sent", "/inbox"] : ["Sent", "Nothing", `${count(mails.length, "email")} ${mails.length === 1 ? "waits" : "wait"} for approval`, "/submissions?show=emails"]],
+    compliance: [readCard && [...readCard.slice(0, 2), "Every value links to its source", ...readCard.slice(3)] as Card, ["Suggested", count(open.filter((r) => withUnderwriter(r)).length, "next step"), "An underwriter decides each one", "/submissions?show=uw"], F.asked.length ? ["Sent by a person", count(F.asked.length, "email"), F.asked.length === 1 ? `To ${F.asked[0].r.contact}, about ${F.asked[0].r.insured}` : "Each approved before it was sent", "/inbox"] : ["Sent", "Nothing", `${count(mails.length, "email")} ${mails.length === 1 ? "waits" : "wait"} for approval`, "/submissions?show=emails"]],
   }[user.role] as (Card | null)[]).filter((c): c is Card => !!c).slice(0, 3);
 
   const total: [string | number, string, string, boolean?][] = [[open.length, "Open", "/submissions"], [money(sum(open)), "Insured value", "/submissions"], [money(sum(late)), "Value waiting over a day", "/submissions?show=over", late.length > 0], [week.length, "Decided this week", "/records?show=week"]];
   /** Says why the first one comes first, in the terms the order is worked out from. */
   const start = (r: Row) => <>Start with {r.insured}. {r.reading === "failed" ? "The agents could not finish reading it" : user.role === "assistant" && r.replied ? `${r.first} has replied, ${r.settle ? "and one answer is yours to choose" : "so it can move on"}` : <>The broker has waited {r.waited}{r.reasons.length ? `${r.reasons.length > 1 ? "," : " and"} ${list(r.reasons)}` : ""}</>}.</>;
   let h = "", day: React.ReactNode = "", btn: [string, string] | null = null, nums = total, body: React.ReactNode = null, groups: [string, Line[]][] = [];
-  const row = (r: Row, text: React.ReactNode, button: React.ReactNode) => <div className="it" key={r.id}><div><Link className="nm" href={href(r)}>{r.insured}</Link> <span className={r.late ? "red" : "mut"} style={{ marginLeft: 6 }}>{r.value ? `${worth(r)}, ` : ""}waiting {r.waited}</span><WaitBar days={r.days} />{above && <span className="mut sm" style={{ display: "block" }}>{r.broker}{r.starts ? `, cover starts ${monthDay(r.starts)}` : ""}</span>}<p>{text}{r.nudged && <> <span className="tag a">{r.holder === user.id ? "You were reminded" : "Reminder sent"}</span></>}</p></div>{button}</div>;
+  const row = (r: Row, text: React.ReactNode, button: React.ReactNode) => <div className="it" key={r.id}><div><Link className="nm" href={href(r)}>{r.insured}</Link><div className="wt"><span className={r.late ? "red" : "mut"}>{r.value ? `${worth(r)}, ` : ""}waiting {r.waited}</span><WaitBar days={r.days} /></div>{above && <span className="mut sm" style={{ display: "block" }}>{r.broker}{r.starts ? `, cover starts ${monthDay(r.starts)}` : ""}</span>}<p>{text}{r.nudged && <> <span className="tag a">{r.holder === user.id ? "You were reminded" : "Reminder sent"}</span></>}</p></div>{button}</div>;
   const higher: [string, Line[]][] = [HELEN, INGRID].map((u) => [`With ${u.name}`, held(u.id).map(line)]);
   const open_ = (r: Row, t: string) => <Link className="btn" href={`${href(r)}${user.role !== "assistant" ? "" : r.settle ? "?go=settle" : r.tab === "emails" ? "?tab=emails" : ""}`}>{t}</Link>;
   const idea = (r: Row) => r.referredBy && r.act === "refer" ? <>{r.referredBy.split(" ")[0]} referred it to you. {r.why}</> : <><Ai />Agents suggest: {suggests(r.act, r.first)}. {r.why}</>;
@@ -81,10 +81,18 @@ export default async function Home() {
     body = mine.map((r) => <div className="it" key={r.id}><div><Link className="nm" href={`/records/${r.id}`}>{r.insured}</Link> <span className="mut" style={{ marginLeft: 6 }}>{worth(r)}, {DONE[r.decided!.act].toLowerCase()} {r.decided!.on}</span><p><Ai />Agents suggested: {suggests(r.decided!.suggested)}. {r.decided!.by.split(" ")[0]} wrote: “{r.decided!.reason}”</p></div><Link className="btn" href={`/records/${r.id}`}>Read the record</Link></div>);
     groups = [[`With ${ROB.name}`, held(ROB.id).map(line)], ...higher];
   }
+  /** The figure as a picture: a square for each submission or decision, and a bar to scale for money. Orange has waited over a day, or went against the agents. */
+  const squares = (set: Row[], tone: (r: Row) => Tone) => set.length ? <Squares groups={[[...set].sort((a, b) => Number(tone(b) === "or") - Number(tone(a) === "or")).map(tone)]} /> : null, lateTone = (r: Row): Tone => (r.late ? "or" : "nv"), sway = (d: (typeof week)[number]): Tone => (d.decided.differs ? "or" : "nv");
+  const picture = (label: string) => { const set = user.role === "underwriter" || label === "Ready to decide" ? mine : open;
+    if (label === "Open" || label === "Ready to decide") return squares(set, lateTone);
+    if (label === "Insured value") return <Share parts={[...set].sort((a, b) => b.value - a.value).map((r) => [r.value, `${r.insured}, ${money(r.value)}`, "foam"])} />;
+    if (label === "Value waiting over a day") return <Share parts={[[sum(set.filter((r) => r.late)), "Waiting over a day", "or"], [sum(set.filter((r) => !r.late)), "Within a day", "foam"]]} />;
+    if (label === "Decided this week" || label === "You decided this week") return <Squares groups={[week.filter((d) => label === "Decided this week" || d.decided.by === user.name).map(sway)]} />;
+    return label === "Went against the agents" && week.length ? <Share parts={[[F.against.length, "Went against", "or"], [week.length - F.against.length, "Matched", "foam"]]} /> : null; };
   const others = groups.filter((g) => g[1].length);
   return <main className="home" id="main"><Seen name={key} /><div className="top"><div className="in"><h1>{greeting()}, {first}. {h}</h1><p className="day"><span>{day}</span>{btn && <Link className="btn k" href={btn[1]}>{btn[0]}</Link>}</p>{user.role === "assistant" && <DropBar />}</div></div>
-    <div className="in"><nav className="nums" aria-label="At a glance">{nums.map((x) => <Link key={x[1]} href={x[2]} className={x[3] ? "hot" : ""}><b>{x[0]}</b><span>{x[1]}</span></Link>)}</nav>
-      {cards.length > 0 && <section className="ag"><div className="hh"><h2><Ai />Since you last looked</h2><span className="mut sm">{work.live ? "Counted from the agents’ own runs" : "Sample results. No live reads yet."}</span></div><div className="cards">{cards.map((c, i) => <Link key={c[0] + c[1]} href={c[3]} style={{ "--g": ["#e6f1ee", "#e6f1ee", "#e6f1ee"][i] } as React.CSSProperties}><span><small>{c[0]}</small><b>{c[1]}</b></span><span>{cap(c[2])}<Ic n="arrow-right" s={14} /></span></Link>)}</div></section>}
+    <div className="in"><nav className="nums" aria-label="At a glance">{nums.map((x) => <Link key={x[1]} href={x[2]} className={x[3] ? "hot" : ""}><b>{x[0]}</b><span>{x[1]}</span>{picture(x[1])}</Link>)}</nav>
+      {cards.length > 0 && <section className="ag"><div className="hh"><h2><Ai />Since you last looked</h2><span className="mut sm">{work.live ? "Counted from the agents’ own runs" : "Sample results. No live reads yet."}</span></div><div className="cards">{cards.map((c, i) => <Link key={c[0] + c[1]} href={c[3]} style={{ "--g": ["#e6f1ee", "#e6f1ee", "#e6f1ee"][i] } as React.CSSProperties}><span><small>{c[0]}</small><b>{c[1]}</b></span>{c[4] && c[4].length > 0 && <Squares groups={c[4].map((g) => Array<Tone>(g).fill(c[5] ?? "nv"))} />}<span className="tx">{cap(c[2])}<Ic n="arrow-right" s={14} /></span></Link>)}</div></section>}
       <div className="cols"><div><div className="hh rule"><h2>Needs you</h2></div>{n || user.role === "senior" || user.role === "chief" ? body : <p className="empty">Nothing right now.</p>}</div>
         <aside>{user.role === "compliance" ? <AgreeChart ok={F.matched.length} against={F.against.length} now={now} /> : <WaitChart average={average} now={now} more={<Link className="lk" href="/reports">See reports</Link>} />}
           <section className="soon"><h2 className="rule">Waiting on others</h2>{others.map(([g, lines]) => <div key={g}><h3>{g}</h3>{lines.map((l) => <Link key={l[0] + l[2]} href={l[2]}>{l[0]}<span className={l[3] ? "red" : "mut"}>{l[1]}</span></Link>)}</div>)}{!others.length && <p className="empty">Nobody is holding anything.</p>}</section></aside></div></div></main>;
