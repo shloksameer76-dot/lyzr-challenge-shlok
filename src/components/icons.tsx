@@ -23,15 +23,21 @@ const P = {
   "pencil": "<path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\" /><path d=\"m15 5 4 4\" />",
   "loader": "<path d=\"M12 2v4\" /><path d=\"m16.2 7.8 2.9-2.9\" /><path d=\"M18 12h4\" /><path d=\"m16.2 16.2 2.9 2.9\" /><path d=\"M12 18v4\" /><path d=\"m4.9 19.1 2.9-2.9\" /><path d=\"M2 12h4\" /><path d=\"m4.9 4.9 2.9 2.9\" />",
   "send": "<path d=\"M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z\" /><path d=\"M20.7 3.3 9.34 14.66\" />",
-  "download": "<path d=\"M12 15V3\" /><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" /><path d=\"m7 10 5 5 5-5\" />",
-  "files": "<path d=\"M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8\" /><path d=\"M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z\" /><path d=\"M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1\" />",
-  "caught": "<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\" /><path d=\"M14 2v5a1 1 0 0 0 1 1h5\" /><circle cx=\"11.5\" cy=\"14.5\" r=\"2.5\" /><path d=\"M13.3 16.3 15 18\" />",
-  "email": "<path d=\"M22 13V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h8\" /><path d=\"m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7\" /><path d=\"m16 19 2 2 4-4\" />",
-  "decide": "<path d=\"m21 17-2.156-1.868A.5.5 0 0 0 18 15.5v.5a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1c0-2.545-3.991-3.97-8.5-4a1 1 0 0 0 0 5c4.153 0 4.745-11.295 5.708-13.5a2.5 2.5 0 1 1 3.31 3.284\" /><path d=\"M3 21h18\" />",
-  "steps": "<path d=\"M12 13v8\" /><path d=\"M12 3v3\" /><path d=\"M2.354 10.354a1.207 1.207 0 0 1 0-1.708l2.06-2.06A2 2 0 0 1 5.828 6h12.344a2 2 0 0 1 1.414.586l2.06 2.06a1.207 1.207 0 0 1 0 1.708l-2.06 2.06a2 2 0 0 1-1.414.586H5.828a2 2 0 0 1-1.414-.586z\" />"
+  "download": "<path d=\"M12 15V3\" /><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" /><path d=\"m7 10 5 5 5-5\" />"
 };
 export type IconName = keyof typeof P;
 export const Ic = ({ n, s = 16 }: { n: IconName; s?: number }) => <svg aria-hidden="true" width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: P[n] }} />;
+/** Solid two-tone pictures for the large figures on Home, drawn to go with the logo. */
+const A = { fill: "#12757f" }, B = { fill: "#93c5cf" }, W = { fill: "none", stroke: "#fff", strokeWidth: 2.4 };
+const G = {
+  files: <><path {...B} d="M11 3h17v22H11z" /><path {...A} d="M4 8h17v21H4z" /><path {...W} d="M8 15h9M8 20.500h6" /></>,
+  caught: <><path {...B} d="M6 3h20v26H6z" /><path fill="none" stroke="#fff" strokeWidth="2.4" d="M10 8.500h12M10 24h8" /><path {...A} d="M2 12.500h28v7.500H2z" /><path {...W} d="M6 16.200h11" /></>,
+  email: <><path {...A} d="M3 7h26v19H3z" /><path {...B} d="M3 7h26L16 18.500z" /></>,
+  decide: <><path {...B} d="M10 3h19v19H10z" /><path {...A} d="M3 8h21v21H3z" /><path {...W} d="m8.5 18.5 3.6 3.6 7-7.4" /></>,
+  steps: <><path {...B} d="M13 3h4v26h-4z" /><path {...A} d="M3 7h19l7 6.5-7 6.500H3z" /></>,
+};
+export type GlyphName = keyof typeof G;
+export const Glyph = ({ n, s = 30 }: { n: GlyphName; s?: number }) => <svg className="gy" aria-hidden="true" width={s} height={s} viewBox="0 0 32 32">{G[n]}</svg>;
 /** A hill above its waterline: a tarn is a mountain lake. */
 export const Mark = () => <svg width="28" height="28" viewBox="0 0 22 22" aria-hidden="true"><path d="M2.5 11 9 3.5l3.4 4L14 5.8l5.5 5.2z" fill="currentColor" /><path d="M2.5 14h17M7 17.5h8" stroke="currentColor" strokeWidth="1.5" /></svg>;
 /** The logo: the mark and the name. */
