@@ -18,5 +18,5 @@ export function AgreeChart({ ok, against, now }: { ok: number; against: number; 
   const w = weeks(now), list = [...AGREED, [ok, against]].map(([a, b], i): Week => ({ h: w[i], v: a + b, low: b, figs: [[i === 7 ? "Matched this week" : "Matched", `${a} of ${a + b}`], ["Went against", String(b), b > 0]] }));
   return <section className="gc"><header><h2>People and the agents</h2><Link className="lk" href="/records?show=againstweek">See which</Link></header>
     <Scrub weeks={list} max={17} grid={[0, 5, 10, 15]} unit="" label={`Decisions by week. This week ${count(ok + against, "decision")}`} />
-    <footer className="lg"><em style={{ "--c": "#7fb4bd" } as React.CSSProperties}>Decided</em><em style={{ "--c": "var(--or)" } as React.CSSProperties}>Went against</em><span style={{ marginLeft: "auto" }}>Earlier weeks are sample history</span></footer></section>;
+    <footer className="lg"><em style={{ "--c": "#12757f" } as React.CSSProperties}>Decided</em><em style={{ "--c": "#10292d" } as React.CSSProperties}>Went against</em><span style={{ marginLeft: "auto" }}>Earlier weeks are sample history</span></footer></section>;
 }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { Av, Towers, WaitBar } from "@/components/bits";
+import { WaitBar } from "@/components/bits";
+import { Digest, type Did, type News, type Stage } from "@/components/digest";
 import { Flow, type FlowItem } from "@/components/flow";
 import { AgreeChart, WaitChart } from "@/components/chart";
 import { DropBar, Remind } from "@/components/desk";
@@ -16,13 +17,13 @@ import { getRecord } from "@/lib/submissions";
 import { DONE, cap, count, list, money, worth, monthDay, needs, nextStep, suggests, word, type Row } from "@/lib/view";
 
 export const metadata = { title: "Home" };
-type Card = [label: string, title: string, text: string, href: string, picture?: React.ReactNode];
 type Line = [name: string, value: string, href: string, hot?: boolean];
 type Ev = { id: string; insured: string; at: string; actor: string; type: string; decision: string | null; reason: string | null };
 const href = (r: Row) => `/submissions/${r.id}`, short = (r: Row) => r.insured.split(" ")[0];
 const greeting = () => { const h = Number(new Date().toLocaleString("en-US", { hour: "numeric", hour12: false, timeZone: "America/New_York" })) % 24; return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; };
 
-export default async function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<{ look?: string }> }) {
+  const look = (await searchParams).look ?? "1";
   const user = await requireUser(), { subs, rows, now } = await getDesk(), F = await getFigures(), { open, week, late, work, average, held } = F, mine = needs(user, rows), next = nextStep(user, rows), top = mine[0], n = mine.length, first = user.name.split(" ")[0];
   const key = `seen_${user.id}`, left = Number((await cookies()).get(key)?.value) || Date.now() - 86_400_000;
   const ids = subs.map((s) => s.id);
@@ -36,15 +37,16 @@ export default async function Home() {
   /* What changed, from the record, and what the agents did, from their runs. */
   const people = change(user, news, find);
   // Counted from the stored results: gaps and disagreements in the documents, and the points the agents raised.
-  const caughtCard = (set: Row[], go: string): Card | null => { const c = F.points(set), all = c.reduce((a, x) => a + x.n, 0); return c.length ? ["Caught", `${count(all, "thing")} to look at`, c.length === 1 ? `In ${c[0].r.insured}` : `In ${count(c.length, "submission")}, most in ${short(c[0].r)}`, c.length === 1 ? href(c[0].r) : go, <Towers key="t" sets={c.map((x) => [x.r.insured, x.n])} warm />] : null; };
-  const readCard: Card | null = work.done.length ? ["Read", count(work.done.length, "submission"), `${count(work.documents, "document")}${work.average ? `, about ${time(work.average)} each` : ". Prepared, not a live read"}`, "/submissions", <Towers key="t" sets={work.done.map((s): [string, number] => [s.insured ?? "", s.docs]).filter((d) => d[1] > 0)} />] : null;
-  const mails = open.filter((r) => r.asks);
-  const mailCard: Card = ["Ready to approve", mails.length ? `${count(mails.length, "email")} to brokers` : "No emails", mails.length ? "Nothing is sent until you approve it" : "You have checked them all", "/submissions?show=emails", faces(mails.map((r) => r.contact))];
-  const may = open.filter((r) => r.holder !== HELEN.id && r.holder !== INGRID.id && r.holder !== "broker" && r.act === "refer").map((r): Card => ["May reach you next", r.insured, r.why.replace(/\.$/, ""), href(r)]);
-  const cards = ({
-    assistant: [...people.slice(0, 1), caughtCard(mine, "/submissions?show=missing"), mailCard, readCard], underwriter: [...people.slice(0, 2), caughtCard(mine, "/submissions?show=mine"), readCard], senior: [...people.slice(0, 2), ...may, ...(may.length ? [] : [caughtCard(open, "/submissions?show=missing")]), readCard], chief: [...people.slice(0, 2), caughtCard(open, "/submissions?show=missing"), readCard],
-    compliance: [readCard && [...readCard.slice(0, 2), "Every value links to its source", ...readCard.slice(3)] as Card, ["Suggested", count(open.filter((r) => withUnderwriter(r)).length, "next step"), "An underwriter decides each one", "/submissions?show=uw", <Towers key="t" sets={open.filter((r) => withUnderwriter(r)).map((r) => [r.insured, 1])} />], F.asked.length ? ["Sent by a person", count(F.asked.length, "email"), F.asked.length === 1 ? `To ${F.asked[0].r.contact}, about ${F.asked[0].r.insured}` : "Each approved before it was sent", "/inbox", faces(F.asked.map((x) => x.r.contact))] : ["Sent", "Nothing", `${count(mails.length, "email")} ${mails.length === 1 ? "waits" : "wait"} for approval`, "/submissions?show=emails"]],
-  }[user.role] as (Card | null)[]).filter((c): c is Card => !!c).slice(0, 3);
+  const caught = new Map(F.points(open).map((x) => [x.r.id, x.n])), all = [...caught.values()].reduce((a, x) => a + x, 0), mails = open.filter((r) => r.asks), steps = open.filter(withUnderwriter);
+  const ready = new Map<string, string>(user.role === "assistant" ? mails.map((r) => [r.id, r.contact]) : user.role === "compliance" ? steps.map((r) => [r.id, r.insured]) : mine.map((r) => [r.id, r.insured]));
+  const did = work.done.filter((s) => s.docs > 0).map((s): Did => ({ id: s.id, name: s.insured ?? "New submission", href: `/${find(s.id)?.decided ? "records" : "submissions"}/${s.id}`, docs: s.docs, caught: caught.get(s.id) ?? 0, end: ready.get(s.id) }));
+  const last: Stage = user.role === "assistant" ? { icon: "mail", n: mails.length, label: `${mails.length === 1 ? "Email" : "Emails"} ready`, sub: "Sent only if you approve", href: "/submissions?show=emails" }
+    : user.role === "compliance" ? { icon: "steps", n: steps.length, label: `Next ${steps.length === 1 ? "step" : "steps"} suggested`, sub: "An underwriter decides", href: "/submissions?show=uw" }
+    : { icon: "decide", n: mine.length, label: "Ready for you", sub: "The decision is yours", href: "/submissions?show=mine" };
+  const stages: Stage[] = [{ icon: "files", n: work.documents, label: `${work.documents === 1 ? "Document" : "Documents"} read`, sub: `${count(work.done.length, "submission")}${work.average ? `, about ${time(work.average)} each` : ""}`, href: "/submissions" },
+    { icon: "caught", n: all, label: `${all === 1 ? "Thing" : "Things"} caught`, sub: `In ${count(caught.size, "submission")}`, href: "/submissions?show=missing" }, last];
+  const sentBy = user.role === "compliance" ? F.asked.slice(0, 1).map((x): News => ({ who: MAYA.name, text: `Maya sent an email to ${x.r.contact}, about ${x.r.insured}`, href: "/inbox" })) : [];
+  const told = [...people.slice(0, 2), ...sentBy];
 
   const total: [string | number, string, string, boolean?][] = [[open.length, "Open", "/submissions"], [money(sum(open)), "Insured value", "/submissions"], [money(sum(late)), "Value waiting over a day", "/submissions?show=over", late.length > 0], [week.length, "Decided this week", "/records?show=week"]];
   /** Says why the first one comes first, in the terms the order is worked out from. */
@@ -92,26 +94,24 @@ export default async function Home() {
   const others = groups.filter((g) => g[1].length);
   return <main className="home" id="main"><Seen name={key} /><div className="top"><div className="in"><h1>{greeting()}, {first}. {h}</h1><p className="day"><span>{day}</span>{btn && <Link className="btn k" href={btn[1]}>{btn[0]}</Link>}</p>{user.role === "assistant" && <DropBar />}</div></div>
     <div className="in"><nav className="nums" aria-label="At a glance">{nums.map((x) => <Link key={x[1]} href={x[2]} className={x[3] ? "hot" : ""}><b>{x[0]}</b><span>{x[1]}</span></Link>)}</nav>
-      {cards.length > 0 && <section className="ag"><div className="hh"><h2><Ai />Since you last looked</h2><span className="mut sm">{work.live ? "Counted from the agents’ own runs" : "Sample results. No live reads yet."}</span></div><div className="cards">{cards.map((c) => { const big = /^(\d+) (.+)$/.exec(c[1]); return <Link key={c[0] + c[1]} href={c[3]}><small>{c[0]}</small><span className="cb"><b className={big ? "num" : "wd"}>{big ? big[1] : c[1]}</b>{c[4]}</span><span className="ct">{big && <b>{cap(big[2])}</b>}<span>{cap(c[2])}</span><Ic n="arrow-right" s={14} /></span></Link>; })}</div></section>}
+      {did.length > 0 && <section className="ag"><div className="hh"><h2><Ai />Since you last looked</h2><span className="mut sm">{work.live ? "Counted from the agents’ own runs" : "Sample results. No live reads yet."}</span></div><Digest look={look} did={did} stages={stages} ends="Each line is a document. Point at one to follow its submission." news={told} /></section>}
       <div className="cols"><div><div className="hh rule"><h2>Needs you</h2></div>{n || user.role === "senior" || user.role === "chief" ? body : <p className="empty">Nothing right now.</p>}{flow}</div>
         <aside>{user.role === "compliance" ? <AgreeChart ok={F.matched.length} against={F.against.length} now={now} /> : <WaitChart average={average} now={now} more={<Link className="lk" href="/reports">See reports</Link>} />}
           <section className="soon"><h2 className="rule">Waiting on others</h2>{others.map(([g, lines]) => <div key={g}><h3>{g}</h3>{lines.map((l) => <Link key={l[0] + l[2]} href={l[2]}>{l[0]}<span className={l[3] ? "red" : "mut"}>{l[1]}</span></Link>)}</div>)}{!others.length && <p className="empty">Nobody is holding anything.</p>}</section></aside></div></div></main>;
 }
 
-/** The people a card is about, by their initials. */
-const faces = (names: string[]) => <span className="faces" aria-hidden="true">{names.slice(0, 4).map((n, i) => <Av key={i} name={n} />)}</span>;
 /** What other people did that this person will care about, newest first. */
-function change(user: User, news: Ev[], find: (id: string) => Row): Card[] {
-  const out: Card[] = [], seen = new Set<string>(), one = (e: Ev, c: Card) => { if (!seen.has(e.id)) { seen.add(e.id); out.push(c); } };
+function change(user: User, news: Ev[], find: (id: string) => Row): News[] {
+  const out: News[] = [], seen = new Set<string>(), one = (e: Ev, c: News) => { if (!seen.has(e.id)) { seen.add(e.id); out.push(c); } };
   const passed = news.filter((e) => e.type === "passed_on" && find(e.id)?.holder === ROB.id);
   for (const e of news) {
     const r = find(e.id); if (!r) continue;
     const go = r.decided ? `/records/${r.id}` : href(r), who = e.actor.split(" ")[0];
-    if (e.type === "reminded" && r.holder === user.id && r.nudged) one(e, ["Reminder", r.insured, `${who} asked you to look at it`, go, faces([e.actor])]);
-    if (e.type === "reply_added" && user.role === "assistant" && r.holder === user.id) one(e, ["New reply", `${r.contact}, about ${short(r)}`, r.gap.n || r.asks ? r.gap.title : "Nothing is missing now", go, faces([r.contact])]);
-    if (e.type === "decided" && (user.role === "senior" || user.role === "chief") && e.decision === "refer" && r.holder === user.id) one(e, ["Referred to you", r.insured, `${who} asked for your decision. ${r.why.replace(/\.$/, "")}`, go, faces([e.actor])]);
-    if (e.type === "decided" && user.role === "underwriter" && r.decided) one(e, [`${DONE[r.decided.act]} by ${who}`, r.insured, "The record has the reason", go, faces([e.actor])]);
+    if (e.type === "reminded" && r.holder === user.id && r.nudged) one(e, { who: e.actor, text: `${who} asked you to look at ${r.insured}`, href: go });
+    if (e.type === "reply_added" && user.role === "assistant" && r.holder === user.id) one(e, { who: r.contact, text: `${r.contact} replied about ${r.insured}. ${r.gap.n || r.asks ? r.gap.title : "Nothing is missing now"}`, href: go });
+    if (e.type === "decided" && (user.role === "senior" || user.role === "chief") && e.decision === "refer" && r.holder === user.id) one(e, { who: e.actor, text: `${who} referred ${r.insured} to you. ${r.why.replace(/\.$/, "")}`, href: go });
+    if (e.type === "decided" && user.role === "underwriter" && r.decided) one(e, { who: e.actor, text: `${who} ${DONE[r.decided.act].toLowerCase()} ${r.insured}. The record has the reason`, href: go });
   }
-  if (user.role === "underwriter" && passed.length) out.push(["Passed to you", passed.length === 1 ? passed[0].insured : count(new Set(passed.map((e) => e.id)).size, "submission"), `Checked by ${MAYA.name}`, passed.length === 1 ? `/submissions/${passed[0].id}` : "/submissions?show=mine", faces([MAYA.name])]);
+  if (user.role === "underwriter" && passed.length) out.push({ who: MAYA.name, text: `Maya checked ${passed.length === 1 ? passed[0].insured : count(new Set(passed.map((e) => e.id)).size, "submission")} and passed ${passed.length === 1 ? "it" : "them"} to you`, href: passed.length === 1 ? `/submissions/${passed[0].id}` : "/submissions?show=mine" });
   return out;
 }
