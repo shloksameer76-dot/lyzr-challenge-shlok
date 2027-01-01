@@ -7,5 +7,5 @@ import { needs } from "@/lib/view";
 
 export default async function Nav({ children }: { children: React.ReactNode }) {
   const user = await requireUser(), { rows } = await getDesk(), F = await getFigures(), assistant = user.role !== "compliance";
-  return <div className="app"><Suspense><Side name={user.name} title={user.title} open={F.open.length} mine={assistant ? needs(user, rows).length : 0} brokers={F.held("broker").length} unread={F.unread.length} waiting={F.policy.waiting.length} compliance={!assistant} /></Suspense><Top>{children}</Top></div>;
+  return <div className="app"><Suspense><Side role={user.role} name={user.name} title={user.title} open={F.open.length} mine={assistant ? needs(user, rows).length : 0} brokers={F.held("broker").length} unread={F.unread.length} waiting={F.policy.waiting.length} compliance={!assistant} /></Suspense><Top>{children}</Top></div>;
 }

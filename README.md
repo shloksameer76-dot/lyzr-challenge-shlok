@@ -56,6 +56,8 @@ A file with an answer to settle comes first for Maya, then the others a broker h
 | Reports | Speed, outcomes, reasons, brokers and workload. Every figure opens the submissions behind it |
 | Appetite guide | The rules that code applies, written for this sample. Under **Try a new rule**, Ingrid can try a new limit and see which open submissions it would touch. It changes nothing |
 
+The side panel shows each person the pages they use. Policy system is there for Maya and Samuel, and Reports for everyone but Maya. Both pages still open from links elsewhere.
+
 The bar on top of every screen finds a business or broker in the browser, without the model. A question goes to the Intelligence agent, and its answer opens in a new tab with sources, follow-ups and your earlier questions. Press `/` to reach it.
 
 ## The agents
