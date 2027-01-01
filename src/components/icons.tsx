@@ -1,5 +1,5 @@
 /** Icons from Lucide (ISC licence), kept as plain paths so nothing is loaded for them. */
-import { NAME, PURPOSE } from "@/lib/copy";
+import { NAME } from "@/lib/copy";
 const P = {
   "arrow-right": "<path d=\"M5 12h14\" /><path d=\"m12 5 7 7-7 7\" />",
   "paperclip": "<path d=\"m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551\" />",
@@ -28,8 +28,8 @@ const P = {
 export type IconName = keyof typeof P;
 export const Ic = ({ n, s = 16 }: { n: IconName; s?: number }) => <svg aria-hidden="true" width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: P[n] }} />;
 /** A hill above its waterline: a tarn is a mountain lake. */
-export const Mark = () => <svg width="24" height="24" viewBox="0 0 22 22" aria-hidden="true"><path d="M2.5 11 9 3.5l3.4 4L14 5.8l5.5 5.2z" fill="currentColor" /><path d="M2.5 14h17M7 17.5h8" stroke="currentColor" strokeWidth="1.5" /></svg>;
-/** The mark and the name, with what the app is for set quieter beside it. */
-export const Brand = () => <><Mark /><span className="logo">{NAME} <span className="for">{PURPOSE}</span></span></>;
+export const Mark = () => <svg width="28" height="28" viewBox="0 0 22 22" aria-hidden="true"><path d="M2.5 11 9 3.5l3.4 4L14 5.8l5.5 5.2z" fill="currentColor" /><path d="M2.5 14h17M7 17.5h8" stroke="currentColor" strokeWidth="1.5" /></svg>;
+/** The logo: the mark and the name. */
+export const Brand = () => <><Mark /><span className="logo">{NAME}</span></>;
 /** Marks anything an agent wrote or read. */
 export const Ai = ({ flush = false }: { flush?: boolean }) => <svg className="ai" style={flush ? { margin: 0 } : undefined} width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><g fill="currentColor"><circle cx="6" cy="1.5" r="1.1" /><circle cx="6" cy="10.5" r="1.1" /><circle cx="1.5" cy="6" r="1.1" /><circle cx="10.5" cy="6" r="1.1" /><circle cx="6" cy="6" r="1.4" /><circle cx="2.8" cy="2.8" r=".9" /><circle cx="9.2" cy="9.2" r=".9" /><circle cx="9.2" cy="2.8" r=".9" /><circle cx="2.8" cy="9.2" r=".9" /></g></svg>;
