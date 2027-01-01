@@ -10,7 +10,7 @@ const head = Instrument_Sans({ subsets: ["latin"], variable: "--head-free" });
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--mono" });
 export const metadata: Metadata = { title: { default: PRODUCT, template: `%s | ${PRODUCT}` }, description: "Commercial insurance submissions, read and checked before a person decides.", robots: { index: false } };
 export default function Root({ children }: { children: React.ReactNode }) {
-  return <html lang="en" className={`${geist.variable} ${head.variable} ${logo.variable} ${mono.variable}`}><body>{missing() ?? children}</body></html>;
+  return <html lang="en" className={`sea-light ${geist.variable} ${head.variable} ${logo.variable} ${mono.variable}`}><body>{missing() ?? children}</body></html>;
 }
 /** A deployment without a database says what to add, in place of an error. A missing Gemini key does not stop the app: the strip on top says so. */
 function missing() {
