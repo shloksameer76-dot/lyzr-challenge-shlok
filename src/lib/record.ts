@@ -2,6 +2,7 @@
  * The record. Every event is chained to the one before it: its hash covers its own content and the previous hash.
  * The database refuses updates and deletes on the table, and verifyChain shows if anyone got round that.
  */
+import { NAME } from "./copy";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { sha256 } from "./documents";
 import type { Q } from "./db";
@@ -9,7 +10,7 @@ import type { User } from "./domain";
 
 export type EventRow = { submission_id: string; idx: number; at: string; actor: string; role: string; type: string; summary: string; payload: string; prev_hash: string; hash: string };
 export type Actor = { name: string; role: string };
-export const SYSTEM: Actor = { name: "CaseReady", role: "system" };
+export const SYSTEM: Actor = { name: NAME, role: "system" };
 export const asActor = (u: User): Actor => ({ name: u.name, role: u.title });
 
 const hashOf = (e: Omit<EventRow, "hash">) => sha256(JSON.stringify([e.submission_id, e.idx, e.at, e.actor, e.role, e.type, e.summary, e.payload, e.prev_hash]));

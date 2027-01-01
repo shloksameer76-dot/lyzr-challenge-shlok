@@ -1,4 +1,5 @@
 /** Icons from Lucide (ISC licence), kept as plain paths so nothing is loaded for them. */
+import { NAME, PURPOSE } from "@/lib/copy";
 const P = {
   "arrow-right": "<path d=\"M5 12h14\" /><path d=\"m12 5 7 7-7 7\" />",
   "paperclip": "<path d=\"m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551\" />",
@@ -27,5 +28,7 @@ const P = {
 export type IconName = keyof typeof P;
 export const Ic = ({ n, s = 16 }: { n: IconName; s?: number }) => <svg aria-hidden="true" width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: P[n] }} />;
 export const Mark = () => <svg width="20" height="20" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 4h9l7 7-7 7H3l5-7z" fill="currentColor" /></svg>;
+/** The mark and the name, with what the app is for set quieter beside it. */
+export const Brand = () => <><Mark /><span>{NAME} <span className="for">{PURPOSE}</span></span></>;
 /** Marks anything an agent wrote or read. */
 export const Ai = ({ flush = false }: { flush?: boolean }) => <svg className="ai" style={flush ? { margin: 0 } : undefined} width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><g fill="currentColor"><circle cx="6" cy="1.5" r="1.1" /><circle cx="6" cy="10.5" r="1.1" /><circle cx="1.5" cy="6" r="1.1" /><circle cx="10.5" cy="6" r="1.1" /><circle cx="6" cy="6" r="1.4" /><circle cx="2.8" cy="2.8" r=".9" /><circle cx="9.2" cy="9.2" r=".9" /><circle cx="9.2" cy="2.8" r=".9" /><circle cx="2.8" cy="9.2" r=".9" /></g></svg>;

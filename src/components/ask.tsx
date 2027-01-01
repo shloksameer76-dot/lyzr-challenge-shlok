@@ -1,5 +1,6 @@
 "use client";
 /** The fifth agent. A question opens on a page of its own in a new tab, so nobody loses their place, and the page can be opened again. */
+import { PRODUCT } from "@/lib/copy";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -57,7 +58,7 @@ export function AskPage({ chat, first, about: from, draft, past, files, ideas }:
     if (left?.question && !first.length) { setAbout(left.about); void run.current(left.question, [], left.about); } else box.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => { if (turns[0]) document.title = `Intelligence: ${turns[0].q} | CaseReady`; }, [turns]);
+  useEffect(() => { if (turns[0]) document.title = `Intelligence: ${turns[0].q} | ${PRODUCT}`; }, [turns]);
   const n = turns.length;
   useEffect(() => { if (n > 1) end.current?.scrollIntoView({ block: "end" }); }, [n, busy]);
   return <main className="pg askp" id="main"><div className="in"><div className="ask2"><section><h1>Intelligence</h1>

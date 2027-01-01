@@ -3,7 +3,7 @@ import { z } from "zod";
 import { LIMITS } from "../guidelines";
 import { runAgent } from "../gemini";
 
-export const WORDING_PROMPT = `You work inside CaseReady, a tool used by the underwriting team at Tarnfield Commercial Insurance.
+export const WORDING_PROMPT = `You work inside Tarn, a tool used by the underwriting team at Tarnfield Commercial Insurance.
 You are given a numbered list. Each item is something we would like a broker to send about one submission.
 Write one or two plain sentences for each item, to the broker, that ask for it politely.
 - Keep the same evidence and the same figures. Add no new requirement, figure, date or name.

@@ -1,4 +1,4 @@
-# CaseReady
+# Tarn Underwriting
 
 Commercial insurance submissions, prepared for an underwriter's decision. Built for the Lyzr product builder challenge. The client, Tarnfield Commercial Insurance, and every business, broker and document here are fictional.
 

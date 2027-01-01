@@ -19,7 +19,7 @@ export function deskFacts(F: Figures, me: { name: string; title: string }): stri
   const line = (r: Row) => `${r.id} ${r.insured}. Broker: ${r.broker}, ${r.contact}. ${r.holder === "broker" ? "With the broker: we asked and wait for them" : `With ${r.holderName}. The broker has waited ${r.waited}${r.late ? ", over the 1 day target" : ""}`}. Insured value ${r.value ? `${dollars(r.value)} (${worth(r)})${r.limit ? ", over the $10m limit" : ""}` : "not read yet"}. Cover starts ${starts(r, F.now)}. ${r.act ? `Agents suggest: ${suggests(r.act, r.first)}. ${r.why} ${r.line}` : "Not read by the agents yet."}`;
   const sum = (name: string, rows: Row[]) => `${name}: ${rows.length}, ${money(total(rows))} insured`;
   return `<desk>
-Worked out by CaseReady today, ${F.now.toISOString().slice(0, 10)}. Waiting is in working days. The person asking is ${me.name}, ${me.title}.
+Worked out by Tarn today, ${F.now.toISOString().slice(0, 10)}. Waiting is in working days. The person asking is ${me.name}, ${me.title}.
 ${sum("Open submissions", F.open)}. ${sum("Waiting over a day", F.late)}. ${sum("With brokers", F.held("broker"))}. ${sum("Over the $10m limit and open", F.open.filter((r) => r.limit))}.
 ${F.outcomes.map((o) => sum(o.label, o.rows)).join(". ")}.
 Decided this week: ${F.week.length}. Went against the agents: ${F.against.length}. Average first response this week: ${days(F.average)}. Responses within 1 day: ${F.inTime.length} of ${F.answers.length}.
