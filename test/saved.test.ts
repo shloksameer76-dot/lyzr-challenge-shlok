@@ -50,11 +50,11 @@ test("the sample's dates come after its reads, and spread over days once there i
 test("Home and the strip name the same next step, and each person has their own", async () => {
   const { rows } = await (await import("../src/lib/desk")).getDesk(), { needs, nextStep } = await import("../src/lib/view"), steps = USERS.map((u) => nextStep(u, rows));
   USERS.forEach((u, i) => { assert.equal(steps[i].who, u.id); assert.ok(steps[i].path.includes(needs(u, rows)[0].id) && steps[i].text.includes(needs(u, rows)[0].insured)); });
-  assert.equal(steps[0].text, "Ask Priya about Delmar Print Works"); assert.equal(new Set(steps.map((x) => x.path)).size, 4);
+  assert.equal(steps[0].text, "Email Priya about Delmar Print Works"); assert.equal(new Set(steps.map((x) => x.path)).size, 4);
   const only = rows.filter((r) => r.holder === "u3"); assert.deepEqual(nextStep(maya, only), { who: "u3", path: "/", text: "Carry on as Ingrid, with 1 to decide" }); assert.equal(nextStep(maya, []).text, "Nothing is waiting for anyone");
   // A broker who has answered comes first, however long the others have waited, and the step opens the answer.
   const back = rows.map((r) => (r.insured.startsWith("Delmar") ? { ...r, settle: true, replied: true, asks: false, tab: "overview" as const } : r)).sort((a) => (a.insured.startsWith("Delmar") ? 1 : -1)), delmar = back.at(-1)!;
-  assert.equal(needs(maya, back)[0].id, delmar.id); assert.deepEqual(nextStep(maya, back), { who: "u1", path: `/submissions/${delmar.id}?go=settle`, text: "Settle the answer on Delmar Print Works" });
+  assert.equal(needs(maya, back)[0].id, delmar.id); assert.deepEqual(nextStep(maya, back), { who: "u1", path: `/submissions/${delmar.id}?go=settle`, text: "Choose the answer on Delmar Print Works" });
   assert.equal(needs(maya, back.map((r) => ({ ...r, settle: false })))[0].id, delmar.id, "it stays first until it is passed on");
 });
 test("trying a new limit shows what would change, and changes nothing", async () => {

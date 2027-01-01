@@ -95,7 +95,7 @@ export function toRow(s: ListRow, all: ListRow[], now = new Date()): Row {
     id: s.id, insured: s.insured || "Name not read yet", kind: kindOf(s), broker: s.broker, contact: s.contact, first, status: s.status, holder: h === "broker" ? "broker" : ((h?.id as "u1") ?? null), holderName: h === "broker" ? s.contact : (h?.name ?? ""),
     value, limit: value > LIMITS.underwriterTiv, days, late, waited: span(days), starts: s.effective_date, firstAnswer: s.first_response_at ? workingDays(new Date(s.received_at), new Date(s.first_response_at)) : null, answeredAt: s.first_response_at ? new Date(s.first_response_at).toISOString() : null,
     reading, error: s.run_error, stale: !!s.stale, act: done ? (rec?.action ?? null) : null, why: r && done ? whyLine(r, twin) : "", line: r && done ? gapLine(r, replied, first) : reading === "failed" ? `The agents stopped. ${s.run_error ?? ""}` : "The agents are reading it.",
-    gap, settle, asks, replied, nudged: s.nudged, reasons, tab: asks ? "emails" : "overview", step: reading === "failed" ? "Try again" : reading ? "Open" : s.stale ? "Check again" : asks ? `Ask ${s.contact}` : settle ? "Settle the answer" : gap.check ? "Check the values" : "Pass on", docs: s.docs,
+    gap, settle, asks, replied, nudged: s.nudged, reasons, tab: asks ? "emails" : "overview", step: reading === "failed" ? "Try again" : reading ? "Open" : s.stale ? "Check again" : asks ? `Email ${s.contact}` : settle ? "Choose the answer" : gap.check ? "Check the values" : "Pass on", docs: s.docs,
     decided: d && isClosed(s.status) ? { took: workingDays(new Date(s.received_at), new Date(d.at)), act: d.decision, suggested: d.recommended, by: d.by, reason: d.reason, at: d.at, differs: d.differs, read: s.read_by_compliance, on: dayName(d.at, now), earlier: s.sample === "earlier" } : null,
   };
 }
@@ -108,7 +108,7 @@ const back = (r: Row) => (r.settle ? 0 : r.replied ? 1 : 2);
 /** The files one person can act on now, most urgent first. */
 export const needs = (user: User, rows: Row[]) => user.role === "compliance" ? rows.filter((r) => r.decided && !r.decided.read && (r.decided.differs || r.decided.act === "decline")) : rows.filter((r) => r.holder === user.id && (r.reading === null || r.reading === "failed")).sort((a, b) => (user.role === "assistant" ? back(a) - back(b) : 0));
 
-const verb = (r: Row, role: User["role"]) => role === "compliance" ? `Read the record of ${r.insured}` : role !== "assistant" ? `Decide on ${r.insured}` : r.asks ? `Ask ${r.first} about ${r.insured}` : r.settle ? `Settle the answer on ${r.insured}` : r.gap.check ? `Check the values on ${r.insured}` : r.stale ? `Check ${r.insured} again` : r.reading === "failed" ? `Try ${r.insured} again` : `Pass ${r.insured} to ${ROB.name.split(" ")[0]}`;
+const verb = (r: Row, role: User["role"]) => role === "compliance" ? `Read the record of ${r.insured}` : role !== "assistant" ? `Decide on ${r.insured}` : r.asks ? `Email ${r.first} about ${r.insured}` : r.settle ? `Choose the answer on ${r.insured}` : r.gap.check ? `Check the values on ${r.insured}` : r.stale ? `Check ${r.insured} again` : r.reading === "failed" ? `Try ${r.insured} again` : `Pass ${r.insured} to ${ROB.name.split(" ")[0]}`;
 /** The one thing to do next, for the person who is signed in. Home starts with it and the strip on top names it, so the two always agree. With nothing left, it points to the next person who has work. */
 export function nextStep(user: User, rows: Row[]): { who: string; path: string; text: string } {
   const [top] = needs(user, rows);
