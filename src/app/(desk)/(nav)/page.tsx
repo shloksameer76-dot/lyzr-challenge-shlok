@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { Share, Squares, WaitBar, type Tone } from "@/components/bits";
-import { AgreeChart, WaitChart } from "@/components/chart";
+import { AgreeChart, HeatChart, WaitChart } from "@/components/chart";
 import { DropBar, Remind } from "@/components/desk";
 import { Ai, Ic } from "@/components/icons";
 import { Seen } from "@/components/seen";
@@ -10,7 +10,7 @@ import { q } from "@/lib/db";
 import { withUnderwriter } from "@/lib/filters";
 import { HELEN, INGRID, MAYA, ROB, getDesk, getFigures, time } from "@/lib/desk";
 import type { User } from "@/lib/domain";
-import { total as sum } from "@/lib/figures";
+import { KINDS, total as sum } from "@/lib/figures";
 import { getRecord } from "@/lib/submissions";
 import { DONE, cap, count, list, money, worth, monthDay, needs, nextStep, suggests, word, type Row } from "@/lib/view";
 
@@ -93,7 +93,7 @@ export default async function Home() {
   return <main className="home" id="main"><Seen name={key} /><div className="top"><div className="in"><h1>{greeting()}, {first}. {h}</h1><p className="day"><span>{day}</span>{btn && <Link className="btn k" href={btn[1]}>{btn[0]}</Link>}</p>{user.role === "assistant" && <DropBar />}</div></div>
     <div className="in"><nav className="nums" aria-label="At a glance">{nums.map((x) => <Link key={x[1]} href={x[2]} className={x[3] ? "hot" : ""}><b>{x[0]}</b><span>{x[1]}</span>{picture(x[1])}</Link>)}</nav>
       {cards.length > 0 && <section className="ag"><div className="hh"><h2><Ai />Since you last looked</h2><span className="mut sm">{work.live ? "Counted from the agents’ own runs" : "Sample results. No live reads yet."}</span></div><div className="cards">{cards.map((c, i) => <Link key={c[0] + c[1]} href={c[3]} style={{ "--g": ["#e3f2f6", "#e3f2f6", "#e3f2f6"][i] } as React.CSSProperties}><span><small>{c[0]}</small><b>{c[1]}</b></span>{c[4] && c[4].length > 0 && <Squares groups={c[4].map((g) => Array<Tone>(g).fill(c[5] ?? "nv"))} />}<span className="tx">{cap(c[2])}<Ic n="arrow-right" s={14} /></span></Link>)}</div></section>}
-      <div className="cols"><div><div className="hh rule"><h2>Needs you</h2></div>{n || user.role === "senior" || user.role === "chief" ? body : <p className="empty">Nothing right now.</p>}</div>
+      <div className="cols"><div><div className="hh rule"><h2>Needs you</h2></div>{n || user.role === "senior" || user.role === "chief" ? body : <p className="empty">Nothing right now.</p>}{user.role !== "compliance" && <HeatChart kinds={KINDS} rows={F.reads.filter((x) => open.some((r) => r.id === x.r.id)).sort((a, b) => b.points - a.points).map((x) => ({ name: x.r.insured, href: href(x.r), cells: x.kinds }))} />}</div>
         <aside>{user.role === "compliance" ? <AgreeChart ok={F.matched.length} against={F.against.length} now={now} /> : <WaitChart average={average} now={now} more={<Link className="lk" href="/reports">See reports</Link>} />}
           <section className="soon"><h2 className="rule">Waiting on others</h2>{others.map(([g, lines]) => <div key={g}><h3>{g}</h3>{lines.map((l) => <Link key={l[0] + l[2]} href={l[2]}>{l[0]}<span className={l[3] ? "red" : "mut"}>{l[1]}</span></Link>)}</div>)}{!others.length && <p className="empty">Nobody is holding anything.</p>}</section></aside></div></div></main>;
 }

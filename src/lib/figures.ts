@@ -5,7 +5,7 @@
 import { USERS, type Action, type AgentName, type Decision, type RunResult } from "./domain";
 import { SHUT, withUnderwriter, thisWeek, type Me } from "./filters";
 import { sampleMode } from "./gemini";
-import { GUIDELINES } from "./guidelines";
+import { GUIDELINES, totalGap } from "./guidelines";
 import { workingDays } from "./priority";
 import { isLive, policyMessage, type ListRow } from "./submissions";
 import { gapsOf, type Row } from "./view";
@@ -16,12 +16,15 @@ export type Decided = Row & { decided: NonNullable<Row["decided"]> };
 export type Counted<T = object> = { r: Row; n: number } & T;
 /** Where a read came from. Times are only shown for reads Gemini really made. */
 export type ReadKind = "live" | "saved" | "sample";
-export type Read = { r: Row; result: RunResult; at: string; secs: number | null; kind: ReadKind; points: number };
+export type Read = { r: Row; result: RunResult; at: string; secs: number | null; kind: ReadKind; points: number; /** In the order of KINDS. */ kinds: number[] };
 
 export const total = (rows: Row[]) => rows.reduce((n, r) => n + r.value, 0);
 export const mean = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 export const kindOfRead = (r: RunResult): ReadKind => (!isLive(r) ? "sample" : r.saved ? "saved" : "live");
 export const secondsOf = (r: RunResult) => r.stages.reduce((n, x) => n + x.ms, 0) / 1000;
+/** The same points by kind. They add up to the total. */
+export const KINDS = ["Missing", "Documents disagree", "Serious", "Worth a look"] as const;
+const kindsIn = (r: RunResult) => { const g = gapsOf(r), odd = g.settle + (totalGap(r.facts) ? 1 : 0), raised = (s: string) => r.findings.filter((f) => f.severity === s).length; return [g.n - g.check - odd, odd, raised("serious"), raised("attention")]; };
 /** Gaps and disagreements in the documents, and the points the agents raised. */
 const pointsIn = (r: RunResult) => gapsOf(r).n - gapsOf(r).check + r.findings.filter((f) => f.severity !== "info").length;
 
@@ -85,7 +88,7 @@ export function figures(subs: ListRow[], rows: Row[], events: Ev[], now = new Da
 
   /* The agents */
   const work = agentWork(subs), done = work.done.map((s) => ({ r: find.get(s.id)!, result: s.result! })), all = <T>(f: (x: RunResult) => T[]) => done.flatMap((x) => f(x.result));
-  const reads: Read[] = work.done.map((s): Read => ({ r: find.get(s.id)!, result: s.result!, at: s.result!.saved?.readAt ?? new Date(s.run_finished ?? s.run_started ?? s.received_at).toISOString(), secs: isLive(s.result) ? secondsOf(s.result!) : null, kind: kindOfRead(s.result!), points: pointsIn(s.result!) })).sort((a, b) => b.at.localeCompare(a.at) || a.r.insured.localeCompare(b.r.insured));
+  const reads: Read[] = work.done.map((s): Read => ({ r: find.get(s.id)!, result: s.result!, at: s.result!.saved?.readAt ?? new Date(s.run_finished ?? s.run_started ?? s.received_at).toISOString(), secs: isLive(s.result) ? secondsOf(s.result!) : null, kind: kindOfRead(s.result!), points: pointsIn(s.result!), kinds: kindsIn(s.result!) })).sort((a, b) => b.at.localeCompare(a.at) || a.r.insured.localeCompare(b.r.insured));
   const points = (set: Row[]) => reads.filter((x) => x.points && set.some((r) => r.id === x.r.id)).map((x): Counted => ({ r: x.r, n: x.points })).sort((a, b) => b.n - a.n);
   const stage = (name: AgentName) => { const s = done.filter((x) => isLive(x.result)).flatMap((x) => x.result.stages.filter((y) => y.name === name)); return { secs: mean(s.map((x) => x.ms / 1000)), models: [...new Set(s.map((x) => x.model))] }; };
   const values = all((x) => x.facts.filter((f) => !f.enteredBy)), entered = done.flatMap(({ r, result: x }) => [...x.facts, ...x.losses, ...x.premiums].flatMap((f) => (f.enteredBy ? [{ r, by: f.enteredBy }] : [])));

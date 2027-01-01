@@ -37,3 +37,11 @@ export function AgreeChart({ ok, against, now }: { ok: number; against: number; 
     <Plot cols={cols} max={17} grid={[0, 5, 10, 15]} unit="" label={`Decisions by week. This week ${count(ok + against, "decision")}`} />
     <footer className="lg"><em style={{ "--c": "linear-gradient(90deg, var(--foam) 50%, var(--nv) 50%)" } as React.CSSProperties}>Matched</em><em style={{ "--c": "var(--or)" } as React.CSSProperties}>Went against</em><span style={{ marginLeft: "auto" }}>Earlier weeks are sample history</span></footer></section>;
 }
+/** Which open submission has which kind of problem. A darker square means more of them. */
+export function HeatChart({ rows, kinds }: { rows: { name: string; href: string; cells: number[] }[]; kinds: readonly string[] }) {
+  const max = Math.max(1, ...rows.flatMap((r) => r.cells)), all = rows.reduce((a, r) => a + r.cells.reduce((x, y) => x + y, 0), 0);
+  return !all ? null : <section className="heat"><div className="hh rule"><h2>What the agents caught</h2><span className="mut sm">{count(all, "thing")} in {count(rows.length, "open submission")}</span></div>
+    <div className="hm"><div className="hg">{rows.map((r) => <Link key={r.name} href={r.href} aria-label={`${r.name}: ${kinds.map((k, i) => `${k} ${r.cells[i]}`).join(", ")}`}><span>{r.name}</span>{r.cells.map((n, i) => <i key={kinds[i]} title={`${kinds[i]}: ${n}`} style={{ background: `color-mix(in srgb, var(--nv) ${Math.round((n / max) * 100)}%, #eaf4f7)`, color: n / max > 0.85 ? "#fff" : undefined }}>{n || ""}</i>)}</Link>)}
+      <div className="hx" aria-hidden="true"><span />{kinds.map((k) => <span key={k}>{k}</span>)}</div></div>
+      <div className="hk" aria-hidden="true"><i /><span><b>{max}</b><b>0</b></span></div></div></section>;
+}
