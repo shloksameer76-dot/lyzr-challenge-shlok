@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Duo, Ic, type DuoName } from "./icons";
 
-export type Did = { id: string; name: string; href: string; docs: number; caught: number; /** What it left for this person, if anything. */ end?: string };
+export type Did = { id: string; name: string; href: string; docs: number; caught: number; /** What it left for this person, if anything. */ end?: string; then?: string };
 export type Stage = { icon: DuoName; n: number; label: string; sub: string; href: string };
 export type News = { who: string; text: string; href: string };
 const H = 236, A = 0, N = 31, C = 55, E = 80;
@@ -12,7 +12,7 @@ const bend = (x0: number, y0: number, x1: number, y1: number) => { const m = (x0
 const spread = (n: number, pad = 6) => (i: number) => (n === 1 ? H / 2 : pad + (i * (H - pad * 2)) / (n - 1));
 
 const Head = ({ s }: { s: Stage }) => <Link href={s.href} className="dh"><Duo n={s.icon} s={26} /><b>{s.n}</b><span>{s.label}<small>{s.sub}</small></span></Link>;
-const note = (d: Did) => `${d.name}: ${d.docs} ${d.docs === 1 ? "document" : "documents"} read, ${d.caught ? `${d.caught} ${d.caught === 1 ? "thing" : "things"} caught` : "nothing caught"}${d.end ? `. ${d.end}` : ""}`;
+const note = (d: Did) => `${d.name}: ${d.docs} ${d.docs === 1 ? "document" : "documents"} read, ${d.caught ? `${d.caught} ${d.caught === 1 ? "thing" : "things"} caught` : "nothing caught"}${d.then ? `. ${d.then}` : ""}`;
 
 /** One line for every document, drawn through its submission to each thing caught in it, and on to what is ready. */
 function Threads({ did, stages, ends }: { did: Did[]; stages: Stage[]; ends: string }) {
@@ -32,14 +32,7 @@ function Threads({ did, stages, ends }: { did: Did[]; stages: Stage[]; ends: str
       {drawn.map(({ d, from }) => <span key={d.id} className="bd" style={{ top: from[0] - 3, height: from[from.length - 1] - from[0] + 6, width: `${N - 2}%` }} {...{ onPointerEnter: () => setOn(d.id), onPointerLeave: () => setOn(null) }} />)}</div>
     <p className="dn" role="status">{picked ? note(picked) : ends}</p></div>;
 }
-/** Three figures to choose from, and the submissions behind the one chosen. */
-function Columns({ did, stages }: { did: Did[]; stages: Stage[] }) {
-  const [at, setAt] = useState(0), n = (d: Did, i: number) => [d.docs, d.caught, d.end ? 1 : 0][i], all = [...did].sort((a, b) => b.caught - a.caught);
-  return <div className="dc"><div>{stages.map((s, i) => <button key={s.label} type="button" aria-pressed={i === at} onPointerEnter={() => setAt(i)} onFocus={() => setAt(i)} onClick={() => setAt(i)}><Duo n={s.icon} s={26} /><b>{s.n}</b><span>{s.label}<small>{s.sub}</small></span></button>)}</div>
-    <div className="dp">{all.map((d) => <Link key={d.id} href={d.href} aria-label={note(d)}><b>{n(d, at) || ""}</b><span>{Array.from({ length: 7 }, (_, j) => <i key={j} className={j < n(d, at) ? "y" : ""} style={{ transitionDelay: `${j * 25}ms` }} />)}</span><small>{d.name.split(" ")[0]}</small></Link>)}</div></div>;
-}
-const Open = ({ stages }: { stages: Stage[] }) => <div className="do">{stages.map((s) => <Link key={s.label} href={s.href}><span className="di"><Duo n={s.icon} s={84} /></span><b>{s.n}</b><span>{s.label}</span><small>{s.sub}</small></Link>)}</div>;
-export function Digest({ look, news, ...p }: { look: string; did: Did[]; stages: Stage[]; ends: string; news: News[] }) {
-  return <>{look === "2" ? <Columns {...p} /> : look === "3" ? <Open stages={p.stages} /> : <Threads {...p} />}
+export function Digest({ news, ...p }: { did: Did[]; stages: Stage[]; ends: string; news: News[] }) {
+  return <><Threads {...p} />
     {news.length > 0 && <ul className="dw">{news.map((x) => <li key={x.text}><Link href={x.href}><span className="av">{x.who.split(" ").map((w) => w[0]).join("")}</span><span>{x.text}</span><Ic n="arrow-right" s={14} /></Link></li>)}</ul>}</>;
 }
