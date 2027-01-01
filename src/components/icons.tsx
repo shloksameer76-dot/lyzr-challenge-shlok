@@ -27,17 +27,6 @@ const P = {
 };
 export type IconName = keyof typeof P;
 export const Ic = ({ n, s = 16 }: { n: IconName; s?: number }) => <svg aria-hidden="true" width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: P[n] }} />;
-/** Solid two-tone pictures for the large figures on Home, drawn to go with the logo. */
-const A = { fill: "#12757f" }, B = { fill: "#93c5cf" }, W = { fill: "none", stroke: "#fff", strokeWidth: 2.4 };
-const G = {
-  files: <><path {...B} d="M11 3h17v22H11z" /><path {...A} d="M4 8h17v21H4z" /><path {...W} d="M8 15h9M8 20.500h6" /></>,
-  caught: <><path {...B} d="M6 3h20v26H6z" /><path fill="none" stroke="#fff" strokeWidth="2.4" d="M10 8.500h12M10 24h8" /><path {...A} d="M2 12.500h28v7.500H2z" /><path {...W} d="M6 16.200h11" /></>,
-  email: <><path {...A} d="M3 7h26v19H3z" /><path {...B} d="M3 7h26L16 18.500z" /></>,
-  decide: <><path {...B} d="M10 3h19v19H10z" /><path {...A} d="M3 8h21v21H3z" /><path {...W} d="m8.5 18.5 3.6 3.6 7-7.4" /></>,
-  steps: <><path {...B} d="M13 3h4v26h-4z" /><path {...A} d="M3 7h19l7 6.5-7 6.500H3z" /></>,
-};
-export type GlyphName = keyof typeof G;
-export const Glyph = ({ n, s = 30 }: { n: GlyphName; s?: number }) => <svg className="gy" aria-hidden="true" width={s} height={s} viewBox="0 0 32 32">{G[n]}</svg>;
 /** A hill above its waterline: a tarn is a mountain lake. */
 export const Mark = () => <svg width="28" height="28" viewBox="0 0 22 22" aria-hidden="true"><path d="M2.5 11 9 3.5l3.4 4L14 5.8l5.5 5.2z" fill="currentColor" /><path d="M2.5 14h17M7 17.5h8" stroke="currentColor" strokeWidth="1.5" /></svg>;
 /** The logo: the mark and the name. */

@@ -22,8 +22,7 @@ type Ev = { id: string; insured: string; at: string; actor: string; type: string
 const href = (r: Row) => `/submissions/${r.id}`, short = (r: Row) => r.insured.split(" ")[0];
 const greeting = () => { const h = Number(new Date().toLocaleString("en-US", { hour: "numeric", hour12: false, timeZone: "America/New_York" })) % 24; return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; };
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ look?: string }> }) {
-  const look = (await searchParams).look ?? "G";
+export default async function Home() {
   const user = await requireUser(), { subs, rows, now } = await getDesk(), F = await getFigures(), { open, week, late, work, average, held } = F, mine = needs(user, rows), next = nextStep(user, rows), top = mine[0], n = mine.length, first = user.name.split(" ")[0];
   const key = `seen_${user.id}`, left = Number((await cookies()).get(key)?.value) || Date.now() - 86_400_000;
   const ids = subs.map((s) => s.id);
@@ -41,11 +40,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
   const ready = new Map<string, string>(user.role === "assistant" ? mails.map((r) => [r.id, r.contact]) : user.role === "compliance" ? steps.map((r) => [r.id, r.insured]) : mine.map((r) => [r.id, r.insured]));
   const read = new Map(F.reads.map((x) => [x.r.id, x.result.facts.filter((f) => !f.enteredBy).length]));
   const did = work.done.filter((s) => s.docs > 0).map((s): Did => ({ id: s.id, name: s.insured ?? "New submission", href: `/${find(s.id)?.decided ? "records" : "submissions"}/${s.id}`, docs: s.docs, values: read.get(s.id) ?? 0, caught: caught.get(s.id) ?? 0, end: ready.get(s.id), then: !ready.has(s.id) ? "" : user.role === "assistant" ? `The email to ${ready.get(s.id)} is ready` : user.role === "compliance" ? "The next step is suggested" : "It is ready for you" }));
-  const last: Stage = user.role === "assistant" ? { icon: "email", n: mails.length, label: `${mails.length === 1 ? "Email" : "Emails"} ready`, sub: "Sent only if you approve", unit: `for you to approve`, href: "/submissions?show=emails" }
-    : user.role === "compliance" ? { icon: "steps", n: steps.length, label: `${steps.length === 1 ? "Step" : "Steps"} suggested`, sub: "An underwriter decides", unit: `waiting for a person`, href: "/submissions?show=uw" }
-    : { icon: "decide", n: mine.length, label: "Ready for you", sub: "The decision is yours", unit: mine.length === 1 ? "decision to make" : "decisions to make", href: "/submissions?show=mine" };
-  const stages: Stage[] = [{ icon: "files", n: work.documents, label: `${work.documents === 1 ? "Document" : "Documents"} read`, sub: `${count(work.done.length, "submission")}${work.average ? `, about ${time(work.average)} each` : ""}`, href: "/submissions" },
-    { icon: "caught", n: all, label: `${all === 1 ? "Thing" : "Things"} caught`, sub: `In ${count(caught.size, "submission")}`, href: "/submissions?show=missing" }, last];
+  const last: Stage = user.role === "assistant" ? { n: mails.length, label: `${mails.length === 1 ? "Email" : "Emails"} ready`, sub: "Sent only if you approve", unit: `for you to approve`, href: "/submissions?show=emails" }
+    : user.role === "compliance" ? { n: steps.length, label: `${steps.length === 1 ? "Step" : "Steps"} suggested`, sub: "An underwriter decides", unit: `waiting for a person`, href: "/submissions?show=uw" }
+    : { n: mine.length, label: "Ready for you", sub: "The decision is yours", unit: mine.length === 1 ? "decision to make" : "decisions to make", href: "/submissions?show=mine" };
+  const stages: Stage[] = [{ n: work.documents, label: `${work.documents === 1 ? "Document" : "Documents"} read`, sub: `${count(work.done.length, "submission")}${work.average ? `, about ${time(work.average)} each` : ""}`, href: "/submissions" },
+    { n: all, label: `${all === 1 ? "Thing" : "Things"} caught`, sub: `In ${count(caught.size, "submission")}`, href: "/submissions?show=missing" }, last];
   const sentBy = user.role === "compliance" ? F.asked.slice(0, 1).map((x): News => ({ who: MAYA.name, text: `Maya sent an email to ${x.r.contact}, about ${x.r.insured}`, href: "/inbox" })) : [];
   const told = [...people.slice(0, 2), ...sentBy];
 
@@ -95,7 +94,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
   const others = groups.filter((g) => g[1].length);
   return <main className="home" id="main"><Seen name={key} /><div className="top"><div className="in"><h1>{greeting()}, {first}. {h}</h1><p className="day"><span>{day}</span>{btn && <Link className="btn k" href={btn[1]}>{btn[0]}</Link>}</p>{user.role === "assistant" && <DropBar />}</div></div>
     <div className="in"><nav className="nums" aria-label="At a glance">{nums.map((x) => <Link key={x[1]} href={x[2]} className={x[3] ? "hot" : ""}><b>{x[0]}</b><span>{x[1]}</span></Link>)}</nav>
-      {did.length > 0 && <section className="ag"><div className="hh"><h2><Ai />Since you last looked</h2><span className="mut sm">{work.live ? "Counted from the agents’ own runs" : "Sample results. No live reads yet."}</span></div><Digest look={look} every={work.average ? `About ${time(work.average)} each` : count(work.done.length, "submission")} mine={user.role === "compliance" ? "With an underwriter" : "Waiting for you"} tail={user.role === "assistant" ? `${last.n === 1 ? "email" : "emails"} for you to approve` : user.role === "compliance" ? `next ${last.n === 1 ? "step" : "steps"} for a person` : `${last.n === 1 ? "decision" : "decisions"} to you`} did={did} stages={stages} ends="Each line on the left is a document. Point at one to follow its submission." news={told} /></section>}
+      {did.length > 0 && <section className="ag"><div className="hh"><h2><Ai />Since you last looked</h2><span className="mut sm">{work.live ? "Counted from the agents’ own runs" : "Sample results. No live reads yet."}</span></div><Digest every={work.average ? `About ${time(work.average)} each` : count(work.done.length, "submission")} mine={user.role === "compliance" ? "With an underwriter" : "Waiting for you"} did={did} stages={stages} news={told} /></section>}
       <div className="cols"><div><div className="hh rule"><h2>Needs you</h2></div>{n || user.role === "senior" || user.role === "chief" ? body : <p className="empty">Nothing right now.</p>}{flow}</div>
         <aside>{user.role === "compliance" ? <AgreeChart ok={F.matched.length} against={F.against.length} now={now} /> : <WaitChart average={average} now={now} more={<Link className="lk" href="/reports">See reports</Link>} />}
           <section className="soon"><h2 className="rule">Waiting on others</h2>{others.map(([g, lines]) => <div key={g}><h3>{g}</h3>{lines.map((l) => <Link key={l[0] + l[2]} href={l[2]}>{l[0]}<span className={l[3] ? "red" : "mut"}>{l[1]}</span></Link>)}</div>)}{!others.length && <p className="empty">Nobody is holding anything.</p>}</section></aside></div></div></main>;
