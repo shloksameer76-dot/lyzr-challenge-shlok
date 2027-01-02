@@ -37,6 +37,13 @@ test("starting over leaves the other desk alone, and the old file can still be o
   assert.deepEqual((await as(BEN, subs.listSubmissions)).map((s) => s.id), was.map((s) => s.id));
   await assert.rejects(as(ANA, subs.startOver), /a moment ago/);
 });
+test("many people can share one address, and the limit says why when it is reached", async () => {
+  const fill = (k: number) => db.q("insert into desks (n, visitor, origin, ready) select nextval('desk_numbers'), 'filler', (select origin from desks where visitor = $1 limit 1), true from generate_series(1, $2::int)", [ANA, k]);
+  await fill(100); assert.equal((await as("first-after-100", subs.listSubmissions)).length, 13);
+  await fill(subs.DESKS_A_DAY.origin); await assert.rejects(as("one-too-many", subs.listSubmissions), /from this network today/);
+  assert.ok((await as(ANA, subs.listSubmissions)).length, "a desk that is already open still works");
+  await db.q("delete from desks where visitor = 'filler'");
+});
 test("a visitor has a share of the free limit, and so does an address", async () => {
   for (let i = 0; i < lim.SHARE.read.visitor; i++) await as(ANA, () => lim.takeShare("read"));
   await assert.rejects(as(ANA, () => lim.takeShare("read")), /used your 12 agent reads/);

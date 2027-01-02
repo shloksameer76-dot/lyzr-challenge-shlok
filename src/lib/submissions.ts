@@ -240,7 +240,8 @@ async function seedShared(desk: number) {
   const claimed = await tx(async (t) => { await t("select pg_advisory_xact_lock(727003)"); return (await t("insert into prompts (hash, stage, body) values ($1, 'setup', '') on conflict do nothing returning hash", [desk === 1 ? "seeded" : `seeded-${desk}`])).length > 0; });
   if (claimed) await setOut(desk);
 }
-const DESKS_A_DAY = { visitor: 20, origin: 80 };
+/** Each desk takes about half a megabyte, so an address has a limit too. It is high, because a whole office or a round of checks can share one address. */
+export const DESKS_A_DAY = { visitor: 20, origin: 250 };
 /** Sets out a desk for one visitor. It only counts once it is complete, so a visitor never sees half of one. */
 async function seedOwn(who: string, again: boolean) {
   const from = await origin();
@@ -252,7 +253,7 @@ async function seedOwn(who: string, again: boolean) {
       if (!again && c.done) return 0;
       if (c.making) return again ? -2 : -1;
       if (again && c.recent) return -2;
-      if (c.mine >= DESKS_A_DAY.visitor || c.near >= DESKS_A_DAY.origin) throw new UserError("The samples have been set out many times today. Carry on with this desk, or come back tomorrow.");
+      if (c.mine >= DESKS_A_DAY.visitor || c.near >= DESKS_A_DAY.origin) throw new UserError(again ? "The samples have been set out many times today. Carry on with this desk, or come back tomorrow." : "Too many new desks were opened from this network today. Open the link in a browser you have used for it before, or from another network.");
       return (await t<{ n: number }>("insert into desks (n, visitor, origin) values (nextval('desk_numbers'), $1, $2) returning n", [who, from]))[0].n;
     });
     if (!n) return;

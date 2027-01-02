@@ -1,18 +1,23 @@
 import { switchAction } from "@/app/actions";
 import { Desk, StartOver } from "@/components/desk";
 import { Ic } from "@/components/icons";
+import { Plain } from "@/components/plain";
 import { requireUser } from "@/lib/auth";
 import { agentWork, getDesk, hasReply } from "@/lib/desk";
 import { USERS } from "@/lib/domain";
 import { sampleMode } from "@/lib/gemini";
 import { usedUpToday } from "@/lib/limits";
+import { UserError } from "@/lib/submissions";
 import { nextStep } from "@/lib/view";
 import { policySystemData } from "@/standins/policy-system";
 
 export const dynamic = "force-dynamic";
 /** The strip on top belongs to the demo: it lets one person see the work of all five. */
 export default async function Layout({ children }: { children: React.ReactNode }) {
-  const user = await requireUser(), { subs, rows } = await getDesk(), work = agentWork(subs);
+  const user = await requireUser(), desk = await getDesk().catch((e) => { if (e instanceof UserError) return e.message; throw e; });
+  // A desk that could not be set out says why, and is not mistaken for a database that is asleep.
+  if (typeof desk === "string") return <Plain title="No desk could be opened"><p>{desk}</p></Plain>;
+  const { subs, rows } = desk, work = agentWork(subs);
   const next = nextStep(user, rows);
   // Without a key only the samples can be shown. Anything else waits, and its page says why.
   const unread = subs.filter((s) => s.status === "new" && !s.run_status && (s.sample || !sampleMode())).map((s) => ({ id: s.id, key: s.id })), quiet = subs.filter((s) => s.run_status === "running" && s.run_quiet).map((s) => ({ id: s.id, key: `${s.id} ${s.run_resumed}` })), out = !sampleMode() && (await usedUpToday());
