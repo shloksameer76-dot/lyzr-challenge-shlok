@@ -39,7 +39,7 @@ const brief = (f: Fact) => (["text", "sprinkler"].includes(FACTS[f.key].type) ? 
 export function FileView(p: FileProps) {
   const { row, result: r, run, me } = p, router = useRouter(), id = row.id, facts = r?.facts ?? [], rec = run?.status === "done" ? r?.recommendation : null, first = row.first;
   const latest = p.docs.at(-1), begin = p.start.src ? find(p.start.src) : undefined;
-  const [tab, setTab] = useState(p.start.tab), [doc, setDoc] = useState(begin?.doc ?? (row.replied && latest?.lines.length ? latest.ref : p.conflicts[0]?.facts[0]?.doc ?? p.docs[1]?.ref ?? "D0")), [hit, setHit] = useState<Hit[]>(begin ? [begin] : []), [zoom, setZoom] = useState(1);
+  const [tab, setTab] = useState(p.start.tab), [doc, setDoc] = useState(begin?.doc ?? /* A link can name a whole document. */ p.docs.find((x) => x.ref === p.start.src)?.ref ?? (row.replied && latest?.lines.length ? latest.ref : p.conflicts[0]?.facts[0]?.doc ?? p.docs[1]?.ref ?? "D0")), [hit, setHit] = useState<Hit[]>(begin ? [begin] : []), [zoom, setZoom] = useState(1);
   const [words, setWords] = useState<{ note: string; by: "agent" | "code" } | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null), [draft, setDraft] = useState<{ subject: string; body: string } | null>(null), [why, setWhy] = useState(""), [note, setNote] = useState(""), [writing, setWriting] = useState(false), [sending, setSending] = useState(!!p.start.send && !!p.send && !p.sent), [again, setAgain] = useState(false), [reading, setReading] = useState(false), [stuck, setStuck] = useState(""), [busy, go] = useTransition();
   const paper = useRef<HTMLDivElement>(null), tabs = useRef<HTMLDivElement>(null), left = useRef<HTMLDivElement>(null);
