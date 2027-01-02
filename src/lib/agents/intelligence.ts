@@ -15,7 +15,7 @@ import { inPlaces } from "../schedule";
 import { deskNow, getDocs, getRecord, getRun } from "../submissions";
 import { recordTools } from "../tools/records";
 import { cite, deskFacts, linesOf, lossRun, ourRecords, queue, unfounded, type Line, type Seen } from "./desk-facts";
-import { fromFigures } from "./from-figures";
+import { OVER, fromFigures } from "./from-figures";
 import { COMMON } from "./shared";
 
 export const INTELLIGENCE_PROMPT = `${COMMON}
@@ -69,7 +69,7 @@ export async function intelligenceAgent(question: string, { user, current, befor
     note("Checking today’s desk");
     const F = await getFigures(), rows = [...F.open, ...F.decided], find = (id: string) => rows.find((r) => r.id === id), records = new Map<string, RecordHit>(), texts = new Map<string, string>(), summaries: string[] = [], opened = new Map<string, unknown>(), lines: Line[] = [], names = new Map<string, string>(), queued = queue(F);
     let history = "";
-    const seen: Seen = { text: "", premiums: [], open: F.open, closed: F.decided, longest: queued[0] };
+    const seen: Seen = { text: "", premiums: [], open: F.open, closed: F.decided, longest: queued[0], ...(OVER.test(question.trim()) ? { over: F.open.filter((r) => r.limit).map((r) => r.insured) } : {}) };
     const keep = <T,>(x: T): T => { seen.text += `\n${JSON.stringify(x)}`; return x; }, none = "No submission has that id.";
     const open = async (id: string) => {
       const r = find(id); if (!r) return none;

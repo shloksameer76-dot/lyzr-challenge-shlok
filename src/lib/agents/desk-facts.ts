@@ -21,6 +21,7 @@ export function deskFacts(F: Figures, me: { name: string; title: string }): stri
   return `<desk>
 Worked out by Tarn today, ${F.now.toISOString().slice(0, 10)}. Waiting is in working days. The person asking is ${me.name}, ${me.title}.
 ${sum("Open submissions", F.open)}. ${sum("Waiting over a day", F.late)}. ${sum("With brokers", F.held("broker"))}. ${sum("Over the $10m limit and open", F.open.filter((r) => r.limit))}.
+The $10m limit is the most an underwriter such as Rob may quote, so "Rob's limit" means it too, whoever has the submission now. Open and over it, because of insured value: ${F.open.filter((r) => r.limit).map((r) => `${r.insured} ${worth(r)}`).join(", ") || "none"}.
 ${F.outcomes.map((o) => sum(o.label, o.rows)).join(". ")}.
 Decided this week: ${F.week.length}. Went against the agents: ${F.against.length}. Average first response this week: ${days(F.average)}. Responses within 1 day: ${F.inTime.length} of ${F.answers.length}.
 Emails sent to brokers: ${F.asked.length}, answered ${F.replied.length}. Policy system: ${F.policy.sent.length} sent, ${F.policy.waiting.length} waiting to be sent.
@@ -51,7 +52,7 @@ export function lossRun(x: RunResult, ours: RecordHit[], id = "") {
 }
 
 /** What the answer is checked against: the text the agent saw, and what it opened. */
-export type Seen = { text: string; premiums: { insured: string; items: Premium[]; ours: boolean }[]; open: { insured: string }[]; closed: { insured: string }[]; longest?: { insured: string; waited: string } };
+export type Seen = { text: string; premiums: { insured: string; items: Premium[]; ours: boolean }[]; open: { insured: string }[]; closed: { insured: string }[]; longest?: { insured: string; waited: string }; /** Every open submission over the limit, when that is the question. */ over?: string[] };
 const numbers = (t: string) => t.replace(/(\d),(?=\d{3})/g, "$1").match(/\d+(\.\d+)?/g) ?? [];
 /** One line of a submission's file that an answer can rest on, with everything it states. */
 export type Line = { ref: string; id: string; doc: string; line: number; says: string };
@@ -88,6 +89,8 @@ export function unfounded(question: string, answer: string, seen: Seen): string[
   for (const c of seen.closed) if (said.some((s) => s.toLowerCase().includes(short(c.insured)) && /\bwait(s|ed|ing)?\b/i.test(s) && !/\b(not|no longer|nobody|before|until|already)\b|n[’']t\b/i.test(s))) out.push(`${c.insured} is decided and closed, so nobody is waiting on it.`);
   // The limit is about the insured value and nothing else. A finding on the file never puts it over.
   const limit = said.filter((s) => /\b(over|above|exceed\w*)\b.*\blimit\b.*\b(due to|because|as a result of|owing to|since)\b|\b(due to|because of)\b.*\b(over|above|exceed\w*)\b.*\blimit\b/i.test(s) && !/\b(ammonia|claims?|loss ratio|premium)\b.*\blimit\b/i.test(s) && !/\$|\bvalues?\b/i.test(s.replace(/\$10(m|,000,000| million)/gi, "")));
+  const gone = (seen.over ?? []).filter((x) => !answer.toLowerCase().includes(short(x)));
+  if (gone.length) out.push(`The question is about every open submission over the $10m limit, whoever has it. Also name: ${gone.join(", ")}.`);
   if (limit.length) out.push("A submission is over the $10m limit only because its insured value is above $10m. Give that value as the reason, and keep what the checks found separate.");
   if (seen.longest && /longest/i.test(question) && /wait/i.test(question) && !/\b(rob|ingrid|maya|with|among|closed|decided|for (a|the) broker|reply)\b/i.test(question) && !answer.toLowerCase().includes(short(seen.longest.insured))) out.push(`The one that has waited longest is ${seen.longest.insured}, ${seen.longest.waited}.`);
   return out;

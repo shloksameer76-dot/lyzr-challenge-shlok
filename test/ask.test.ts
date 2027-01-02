@@ -77,5 +77,6 @@ test("only the insured value puts a submission over the limit", async () => {
   const { unfounded } = await import("../src/lib/agents/desk-facts"), seen = { text: "13,800,000 11,900,000 13.8 11.9 10 10,000,000", premiums: [], open: [], closed: [] }, n = (a: string) => unfounded("Which are over Rob's limit, and why?", a, seen).length;
   assert.equal(n("Benning Hotels is over the limit due to a liability loss pattern."), 1); assert.equal(n("Ridgeway Foods exceeds the $10m limit because of an undisclosed prior cancellation."), 1);
   assert.equal(n("Benning Hotels is over the $10m limit because it is insured for $13.8m."), 0); assert.equal(n("They are over the limit because their insured values are above $10m."), 0);
+  assert.equal(unfounded("Which open submissions are over Rob’s limit, and why?", "None of Rob’s submissions are over the limit.", { ...seen, over: ["Benning Hotels", "Ridgeway Foods"] }).length, 1);
   assert.equal(n("Orrin is referred because ammonia is above our limit."), 0); assert.equal(n("Benning Hotels shows a liability loss pattern."), 0);
 });

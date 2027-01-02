@@ -8,6 +8,8 @@ import type { Row } from "../view";
 import { queue } from "./desk-facts";
 import type { Answer, Source } from "./intelligence";
 
+/** Asks for every open submission over the underwriter’s limit, whoever has it now. */
+export const OVER = /^(which|what) (open )?submissions are (over|above) (the|our|rob[’']s|the underwriter[’']s) (\$10m )?limit(,? and why)?\??$/i;
 const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1), stop = (t: string) => t.replace(/[.\s]+$/, "");
 const src = (r: Row): Source => ({ ref: r.id, label: r.insured, href: r.decided ? `/records/${r.id}` : `/submissions/${r.id}` }), DESK: Source = { ref: "Desk", label: "Today’s figures", href: "/reports" };
 const held = (r: Row) => `It is with ${r.holderName}`, now = (r: Row) => (r.reading ? "The agents have not finished reading it." : r.stale ? "Something changed, and it has to be checked again." : r.line);
@@ -23,7 +25,7 @@ export function fromFigures(question: string, F: Figures): Pick<Answer, "answer"
     const r = queue(F)[0];
     return r ? { answer: `${r.insured} has waited longest: ${r.waited}. ${held(r)}. ${now(r)}`, sources: [src(r)] } : { answer: "Nobody is waiting for us right now.", sources: [DESK] };
   }
-  if (/^(which|what) (open )?submissions are (over|above) (the|our|rob[’']s|the underwriter[’']s) (\$10m )?limit(,? and why)?\??$/i.test(t)) {
+  if (OVER.test(t)) {
     const rows = F.open.filter((r) => r.limit);
     return { answer: rows.length ? `${count(rows.length, "open submission")} ${rows.length === 1 ? "is" : "are"} over the $10m limit, because of their insured value: ${list(rows.map((r) => `${r.insured} at ${worth(r)}, with ${r.holderName}`))}.` : "No open submission is over the $10m limit.", sources: rows.length ? rows.map(src) : [DESK] };
   }
