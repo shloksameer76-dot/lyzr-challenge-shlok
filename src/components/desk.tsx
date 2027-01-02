@@ -4,11 +4,12 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { createAction, remindAction, sampleReplyAction, startOverAction, trySampleAction } from "@/app/actions";
 import { Ic } from "./icons";
+import { inYourTime, reason, useLimit } from "./limits";
 
 type Say = { text: string; action?: [label: string, run: () => void] };
 const send = (name: string, detail?: unknown) => dispatchEvent(new CustomEvent(name, { detail }));
 /** Shows a short message at the bottom right. */
-export const say = (text: string, action?: Say["action"]) => send("cr-say", { text, action });
+export const say = (text: string, action?: Say["action"]) => send("cr-say", { text: inYourTime(text), action });
 export const openAdd = (files: File[] = []) => send("cr-add", files);
 
 export async function startRead(id: string, reread = false, saved = false): Promise<string | undefined> {
@@ -61,8 +62,9 @@ export function Desk({ who, next, active, replies, brokers }: { who: string; nex
     const t = setTimeout(async () => {
       started.current.add("reply" + waiting);
       if ((await sampleReplyAction(waiting)).error) return;
-      setTimeout(() => { router.refresh(); }, 700);
-      const bad = await startRead(waiting);
+      // The page is kept up to date until the read is over, so it never looks as if nothing is happening.
+      setTimeout(() => router.refresh(), 700);
+      const t2 = setInterval(() => router.refresh(), 2500), bad = await startRead(waiting).finally(() => clearInterval(t2));
       router.refresh();
       say(bad ? `${from} replied. ${bad}` : `${from} replied, and it has been read.`, location.pathname === `/submissions/${waiting}` ? undefined : ["Open it", () => router.push(`/submissions/${waiting}`)]);
     }, 3500);
@@ -98,7 +100,7 @@ async function asEmail(f: File) {
   return { contact: m?.[1] ?? who.split("@")[0], email: m?.[2] ?? who, subject: get("Subject") ?? "", body: t.slice(head.length).trim() };
 }
 function Add({ brokers }: { brokers: string[] }) {
-  const router = useRouter(), [open, setOpen] = useState(false), [files, setFiles] = useState<File[]>([]), [over, setOver] = useState(false), [error, setError] = useState(""), [busy, start] = useTransition();
+  const router = useRouter(), limit = useLimit("read"), [open, setOpen] = useState(false), [files, setFiles] = useState<File[]>([]), [over, setOver] = useState(false), [error, setError] = useState(""), [busy, start] = useTransition();
   const blank = { insured: "", broker: "", contact: "", email: "", subject: "", body: "" }, [f, setF] = useState(blank), [used, setUsed] = useState("");
   const add = useCallback(async (more: File[]) => {
     setError("");
@@ -117,6 +119,14 @@ function Add({ brokers }: { brokers: string[] }) {
     addEventListener("cr-add", show); addEventListener("keydown", key); addEventListener("dragover", drag); addEventListener("drop", drop);
     return () => { removeEventListener("cr-add", show); removeEventListener("keydown", key); removeEventListener("dragover", drag); removeEventListener("drop", drop); };
   }, [add]);
+  // The window takes the keyboard while it is open, and gives it back when it closes.
+  const dlg = useRef<HTMLFormElement>(null);
+  useEffect(() => { if (!open) return; const was = document.activeElement as HTMLElement | null; dlg.current?.focus(); return () => was?.focus?.(); }, [open]);
+  const keep = (e: React.KeyboardEvent) => {
+    if (e.key !== "Tab" || !dlg.current) return;
+    const all = [...dlg.current.querySelectorAll<HTMLElement>("input,button,textarea,select,a[href]")].filter((x) => !(x as HTMLButtonElement).disabled && x.getClientRects().length), at = document.activeElement;
+    if (e.shiftKey ? at === all[0] || at === dlg.current : at === all.at(-1)) { e.preventDefault(); (e.shiftKey ? all.at(-1) : all[0])?.focus(); }
+  };
   if (!open) return null;
   const set = (k: keyof typeof blank) => (e: { target: { value: string } }) => setF((v) => ({ ...v, [k]: e.target.value }));
   const submit = () => start(async () => {
@@ -129,16 +139,16 @@ function Add({ brokers }: { brokers: string[] }) {
     setOpen(false); setFiles([]); setF(blank); setUsed("");
     router.push(`/submissions/${r.id}`);
   });
-  return <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}><form className="dlg wide" role="dialog" aria-label="Add a submission" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-    <h2>Add a submission</h2><p className="mut">The files are stored as they arrived, and the agents start reading as soon as you add them. Use fictional details only.</p>
+  return <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}><form className="dlg wide" role="dialog" aria-modal="true" aria-label="Add a submission" ref={dlg} tabIndex={-1} style={{ outline: 0 }} onKeyDown={keep} onSubmit={(e) => { e.preventDefault(); submit(); }}>
+    <h2>Add a submission</h2>{limit ? <p className="mut"><b style={{ color: "var(--ink)", fontWeight: 500 }}>Your files will be stored now and read later.</b> {reason(limit, "agent reads")} The agents can read new files again {limit.when}. Use fictional details only.</p> : <p className="mut">The files are stored as they arrived, and the agents start reading as soon as you add them. Use fictional details only.</p>}
     <label className={`zone ${over ? "over" : ""}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={() => setOver(false)}><input type="file" multiple accept={TYPES} onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} /><span style={{ color: "var(--ink)" }}>Drop the broker’s files here, or choose them</span><br /><span className="sm">PDF, Excel, CSV, text or a saved email. Up to 4 MB together.</span></label>
-    {!files.length && !used && <div className="try"><span><b>No files to hand?</b><br /><span className="mut sm">Alder Creek Brewing: a broker’s email and three documents, all made up. The agents start reading at once.</span></span><TrySample cls="btn" done={() => setOpen(false)}>Try a sample</TrySample></div>}
+    {!files.length && !used && <div className="try"><span><b>No files to hand?</b><br /><span className="mut sm">Alder Creek Brewing: a broker’s email and three documents, all made up. {limit ? "It has a saved read, so it works now." : "The agents start reading at once."}</span></span><TrySample cls="btn" done={() => setOpen(false)}>Try a sample</TrySample></div>}
     {(files.length > 0 || used) && <div className="files">{used && <span>{used}<span className="mut sm" style={{ border: 0, padding: 0 }}>Used as the broker’s email</span></span>}{files.map((x) => <span key={x.name}>{x.name}<button type="button" className="mut" aria-label={`Remove ${x.name}`} onClick={() => setFiles((v) => v.filter((y) => y !== x))}><Ic n="x" s={14} /></button></span>)}</div>}
     <div className="row2"><label>Business<input value={f.insured} onChange={set("insured")} maxLength={120} placeholder="Leave blank and the agents will read it" /></label><label>Broker<input value={f.broker} onChange={set("broker")} list="brokers" required maxLength={120} /><datalist id="brokers">{brokers.map((b) => <option key={b} value={b} />)}</datalist></label></div>
     <div className="row2"><label>Broker contact<input value={f.contact} onChange={set("contact")} maxLength={120} /></label><label>Their email<input value={f.email} onChange={set("email")} type="email" maxLength={200} /></label></div>
     <label>What the broker wrote<textarea value={f.body} onChange={set("body")} rows={4} maxLength={8000} placeholder="Paste the email here" /></label>
     {error && <p className="error" role="alert">{error}</p>}
-    <div className="act" style={{ justifyContent: "flex-end" }}><button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button><button className="btn k" disabled={busy || !files.length}>{busy ? "Adding" : "Add and start reading"}</button></div>
+    <div className="act" style={{ justifyContent: "flex-end" }}><button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button><button className="btn k" disabled={busy || !files.length}>{busy ? "Adding" : limit ? "Add and store" : "Add and start reading"}</button></div>
   </form></div>;
 }
 

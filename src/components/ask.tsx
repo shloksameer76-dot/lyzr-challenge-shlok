@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Answer, Past, Shown } from "@/lib/agents/intelligence";
 import { time } from "@/lib/format";
 import { when } from "@/lib/priority";
+import { inYourTime, reason, useLimit } from "./limits";
 import { Ai, Ic } from "./icons";
 
 /** Opens the new tab at once, from the click itself, because a browser blocks one that opens later. The question waits for it in this browser, not in the address. */
@@ -31,7 +32,7 @@ async function answerFrom(r: Response, note: (n: string) => void): Promise<{ ans
 }
 type File = { id: string; name: string };
 export function AskPage({ chat, first, about: from, draft, past, files, ideas }: { chat: string | null; first: Turn[]; about?: string; draft: string; past: Past[]; files: File[]; ideas: string[] }) {
-  const [turns, setTurns] = useState<Turn[]>(first), [q, setQ] = useState(draft), [about, setAbout] = useState(from), router = useRouter(), path = usePathname();
+  const limit = useLimit("question"), [turns, setTurns] = useState<Turn[]>(first), [q, setQ] = useState(draft), [about, setAbout] = useState(from), router = useRouter(), path = usePathname();
   const id = useRef(chat), end = useRef<HTMLDivElement>(null), box = useRef<HTMLInputElement>(null), stop = useRef<AbortController>(null);
   const busy = turns.some((t) => !t.a && !t.error), file = files.find((f) => f.id === about), mine = id.current;
   const ask = async (text: string, from = turns, current = about) => {
@@ -66,7 +67,7 @@ export function AskPage({ chat, first, about: from, draft, past, files, ideas }:
     {!n && <div className="ideas">{ideas.map((x) => <button key={x} className="ch" onClick={() => void ask(x)}>{x}</button>)}</div>}
     {turns.map((t, i) => <article className="turn" key={i}><h2>{t.q}</h2>
       {t.a ? <div aria-live="polite"><p>{t.a.answer}</p>{t.a.sources.length > 0 ? <ul className="srcs">{t.a.sources.map((s) => <li key={s.ref}><span>{s.href ? <Link className="src" href={s.href}>{s.label}</Link> : s.label}{s.text && <span className="mut sm nt">{s.text}</span>}</span><span className="mut sm">{s.ref.split("/")[0]}</span></li>)}</ul> : !t.a.unsure && <p className="mut sm">Nothing in the files or records covers this.</p>}<p className="mut sm">{!t.a.instead && <Ai />}{t.a.model === "sample results" ? "A written sample answer, not Gemini" : t.a.instead ? `Worked out from the desk’s figures by code, because ${t.a.instead}.` : `${t.a.model}, ${time(t.a.secs)}`}</p></div>
-        : t.error ? <div role="alert"><p className="error">{t.error}</p>{i === n - 1 && <button className="btn" style={{ marginTop: 10 }} onClick={() => void ask(t.q, turns.slice(0, i))}>Try again</button>}</div>
+        : t.error ? <div role="alert"><p className={/free limit/i.test(t.error) ? "" : "error"}>{/free limit/i.test(t.error) && limit && i === n - 1 ? <><b style={{ fontWeight: 500 }}>{reason(limit, "questions")}</b> You can ask again {limit.when}. Every page, figure and saved read still works.</> : inYourTime(t.error)}</p>{i === n - 1 && !(limit && /free limit/i.test(t.error)) && <button className="btn" style={{ marginTop: 10 }} onClick={() => void ask(t.q, turns.slice(0, i))}>Try again</button>}</div>
         : <Doing notes={t.notes ?? []} />}</article>)}
     <form className="pask" onSubmit={(e) => { e.preventDefault(); void ask(q); }}><input ref={box} value={q} onChange={(e) => setQ(e.target.value)} maxLength={500} aria-label={n ? "Ask a follow-up" : "Ask a question"} placeholder={n ? "Ask a follow-up" : "Ask about a submission, broker or decision"} />{busy ? <button type="button" className="btn" onClick={() => stop.current?.abort()}>Stop</button> : <button className="btn k" disabled={q.trim().length < 3}>Ask</button>}</form>
     <div ref={end} /></section>

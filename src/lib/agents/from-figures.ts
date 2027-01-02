@@ -23,9 +23,9 @@ export function fromFigures(question: string, F: Figures): Pick<Answer, "answer"
     const r = queue(F)[0];
     return r ? { answer: `${r.insured} has waited longest: ${r.waited}. ${held(r)}. ${now(r)}`, sources: [src(r)] } : { answer: "Nobody is waiting for us right now.", sources: [DESK] };
   }
-  if (/^(which|what) submissions are over (the|our) \$10m limit\??$/i.test(t)) {
+  if (/^(which|what) (open )?submissions are (over|above) (the|our|rob[’']s|the underwriter[’']s) (\$10m )?limit(,? and why)?\??$/i.test(t)) {
     const rows = F.open.filter((r) => r.limit);
-    return { answer: rows.length ? `${count(rows.length, "open submission")} ${rows.length === 1 ? "is" : "are"} over the $10m limit: ${list(rows.map((r) => `${r.insured} at ${worth(r)}, with ${r.holderName}`))}.` : "No open submission is over the $10m limit.", sources: rows.length ? rows.map(src) : [DESK] };
+    return { answer: rows.length ? `${count(rows.length, "open submission")} ${rows.length === 1 ? "is" : "are"} over the $10m limit, because of their insured value: ${list(rows.map((r) => `${r.insured} at ${worth(r)}, with ${r.holderName}`))}.` : "No open submission is over the $10m limit.", sources: rows.length ? rows.map(src) : [DESK] };
   }
   const miss = /^what is (.+?) (?:still )?missing\??$/i.exec(t), open = miss && named(F.open, miss[1]);
   if (open) {

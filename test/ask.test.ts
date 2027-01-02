@@ -32,7 +32,7 @@ test("a suggested question is always answered, from the figures when Gemini has 
   const { ideasFor, fromFigures } = await import("../src/lib/agents/from-figures"), F = await desk.getFigures(), all = [...ideasFor(F), "Which submissions are over the $10m limit?", ...F.decided.map((r) => `Why was ${r.insured} ${r.decided.act === "quote" ? "quoted" : "declined"}?`), ...F.open.map((r) => `What is ${r.insured} still missing?`)];
   assert.equal(ideasFor(F).length, 3);
   for (const x of all) { const a = fromFigures(x, F); assert.ok(a && a.answer.length > 20 && a.sources.length, x); assert.ok(!/undefined|\.\.|\bD\d\b/.test(a.answer), a.answer); }
-  assert.match(fromFigures("Who has waited longest, and why?", F)!.answer, /^Delmar Print Works has waited longest: /); assert.match(fromFigures("Which submissions are over the $10m limit?", F)!.answer, /^5 open submissions are over the \$10m limit: .*Orrin/);
+  assert.match(fromFigures("Who has waited longest, and why?", F)!.answer, /^Delmar Print Works has waited longest: /); assert.match(fromFigures("Which submissions are over the $10m limit?", F)!.answer, /^5 open submissions are over the \$10m limit, because of their insured value: .*Orrin/); assert.match(fromFigures("Which open submissions are over Rob’s limit, and why?", F)!.answer, /because of their insured value/);
   assert.equal(fromFigures("Why was the roof replaced?", F), undefined); assert.equal(fromFigures("How many are open?", F), undefined);
   fake.ask = () => say("Wexley Tool and Die has waited longest.", ["TF-2042"]);
   const bad = await ai.answerTo("Who has waited longest, and why?", { user: maya }); assert.equal(bad.model, "figures"); assert.match(bad.instead!, /didn’t match/); assert.match(bad.answer, /^Delmar/);
@@ -71,4 +71,11 @@ test("a question can be stopped, and stops asking Gemini", async () => {
   let n = 0; fake.ask = () => { n++; return { ...say("Late.", ["DESK"]), wait: 1500 }; };
   const c = new AbortController(), t0 = Date.now(), p = ai.intelligenceAgent("How many are open?", { user: maya, signal: c.signal }); setTimeout(() => c.abort(new Error("Stopped")), 300);
   await assert.rejects(p, /Stopped/); assert.ok(Date.now() - t0 < 1200); await new Promise((r) => setTimeout(r, 1600)); assert.equal(n, 1); assert.ok(ai.ASK_MS < 120_000);
+});
+
+test("only the insured value puts a submission over the limit", async () => {
+  const { unfounded } = await import("../src/lib/agents/desk-facts"), seen = { text: "13,800,000 11,900,000 13.8 11.9 10 10,000,000", premiums: [], open: [], closed: [] }, n = (a: string) => unfounded("Which are over Rob's limit, and why?", a, seen).length;
+  assert.equal(n("Benning Hotels is over the limit due to a liability loss pattern."), 1); assert.equal(n("Ridgeway Foods exceeds the $10m limit because of an undisclosed prior cancellation."), 1);
+  assert.equal(n("Benning Hotels is over the $10m limit because it is insured for $13.8m."), 0); assert.equal(n("They are over the limit because their insured values are above $10m."), 0);
+  assert.equal(n("Orrin is referred because ammonia is above our limit."), 0); assert.equal(n("Benning Hotels shows a liability loss pattern."), 0);
 });

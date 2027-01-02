@@ -37,6 +37,13 @@ test("starting over leaves the other desk alone, and the old file can still be o
   assert.deepEqual((await as(BEN, subs.listSubmissions)).map((s) => s.id), was.map((s) => s.id));
   await assert.rejects(as(ANA, subs.startOver), /a moment ago/);
 });
+test("the page knows which share is used up, and when the next one is free", async () => {
+  await db.q("delete from uses");
+  await db.q("insert into uses (kind, visitor, origin, at) select 'read', 'eve', 'x', now() - interval '20 hours' + g * interval '1 minute' from generate_series(1, 13) g");
+  const l = await as("eve", lim.limitsNow), hours = (+new Date(l.read!.until) - Date.now()) / 3_600_000;
+  assert.deepEqual([l.day, l.question, l.read!.whose, l.read!.most], [null, null, "you", 12]); assert.ok(hours > 4 && hours < 4.1, `free in ${hours} hours`);
+  assert.equal((await as("someone-else", lim.limitsNow)).read, null); await db.q("delete from uses");
+});
 test("many people can share one address, and the limit says why when it is reached", async () => {
   const fill = (k: number) => db.q("insert into desks (n, visitor, origin, ready) select nextval('desk_numbers'), 'filler', (select origin from desks where visitor = $1 limit 1), true from generate_series(1, $2::int)", [ANA, k]);
   await fill(100); assert.equal((await as("first-after-100", subs.listSubmissions)).length, 13);
