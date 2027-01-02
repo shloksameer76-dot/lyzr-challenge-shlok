@@ -49,7 +49,9 @@ export function Desk({ who, next, active, replies, brokers }: { who: string; nex
   }, [next, router]);
   useEffect(() => {
     if (!active && !next.length) return;
-    const t = setInterval(() => { if (document.visibilityState === "visible") router.refresh(); }, 2500);
+    // Quick at first. A tab left open asks less often after four minutes, and stops after half an hour, so it can't use up the free hosting.
+    const from = Date.now(); let last = 0;
+    const t = setInterval(() => { const now = Date.now(), on = now - from; if (on > 30 * 60_000) return clearInterval(t); if (document.visibilityState !== "visible" || (on > 4 * 60_000 && now - last < 30_000)) return; last = now; router.refresh(); }, 2500);
     return () => clearInterval(t);
   }, [active, next.length, router]);
   // The brokers in the samples answer a few seconds after the email is approved.

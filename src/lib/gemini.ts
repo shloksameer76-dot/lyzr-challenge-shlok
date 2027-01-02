@@ -45,6 +45,13 @@ const sendToGemini: Send = async (request, timeout, signal) => {
   return (await client.interactions.create(request, { timeout, maxRetries: 0, ...(signal ? { signal } : {}) })) as Reply;
 };
 
+/** Asks Google whether the key still has each model, without using any of the day's limit. */
+export async function modelsHere(): Promise<Record<string, string>> {
+  client ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  const ask = (model: string) => Promise.race([client!.models.get({ model }).then(() => "ok"), new Promise<string>((r) => setTimeout(() => r("no answer"), 8_000))]).catch((e) => `refused (${statusOf(e) ?? "no connection"})`);
+  return Object.fromEntries(await Promise.all([MODEL, ...FALLBACK].map(async (m) => [m, await ask(m)])));
+}
+
 /** Gemini accepts a subset of JSON Schema. Zod adds a few keywords outside it, so they are removed. The Zod schema still checks the reply in full. */
 export function toGeminiSchema(schema: z.ZodType): Record<string, unknown> {
   const clean = (v: any): any => Array.isArray(v) ? v.map(clean) : v && typeof v === "object"
@@ -98,7 +105,7 @@ export async function runAgent<T>(call: AgentCall<T>, send: Send = sendToGemini,
     try { return { data: await converse(call, model, total, round === 1 ? 2 : 1, { send, slot, pause }, { t0, ms: call.slowMs ?? (models.slice(i + 1).some((m) => !out.has(m)) ? SLOW_MS : LAST_MS) }), ...total }; } catch (e) {
       if (call.signal?.aborted) throw call.signal.reason;
       first ??= e;
-      const poor = e instanceof AnswerError, absent = model !== MODEL && statusOf(e) === 404;
+      const poor = e instanceof AnswerError, absent = statusOf(e) === 404; // Google retires models, the usual one too
       // A bad request or a bad key would be refused by every model.
       if (!canRetry(e) && !poor && !absent) throw e;
       if (poor || absent || usedUp(e)) out.add(model);

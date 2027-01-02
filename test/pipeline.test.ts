@@ -300,6 +300,12 @@ test("the Gemini client retries, repairs a bad answer once, and gives up cleanly
   n = 0; await assert.rejects(gem.runAgent(call, async () => { n++; throw Object.assign(new Error("bad key"), { status: 400 }); }, none, none)); assert.equal(n, 1);
   n = 0; await assert.rejects(gem.runAgent(call, async () => { n++; throw Object.assign(new Error("down"), { status: 503 }); }, none, none), /down/); assert.equal(n, 9, "two tries on each of three models, then one more round");
 });
+test("when Google retires the usual model, the next one takes over", async () => {
+  const { z } = await import("zod"), none = async () => {};
+  gem.rested(); const asked: string[] = [];
+  const r = await gem.runAgent({ system: "s", user: "u", output: z.object({ ok: z.boolean() }) }, async (x) => { asked.push(x.model as string); if (x.model === gem.MODEL) throw Object.assign(new Error("no longer available"), { status: 404 }); return { status: "completed", output_text: '{"ok":true}', steps: [], model: x.model } as any; }, none, none);
+  assert.equal(r.data.ok, true); assert.equal(asked.length, 2); assert.notEqual(asked[1], gem.MODEL); gem.rested();
+});
 test("an overloaded model hands over to the next free one, and is then left alone", async () => {
   const { z } = await import("zod"), call = { system: "s", user: "u", output: z.object({ ok: z.boolean() }) }, none = async () => {}, asked: string[] = [];
   gem.rested();
